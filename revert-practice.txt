@@ -1,2 +1,0 @@
-This file is created to practice GitHub Revert.
-I am learning how to undo merged Pull Requests.
