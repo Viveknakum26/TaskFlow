@@ -267,8 +267,12 @@ const TaskDetails = () => {
     const canManageTask =
         isAdmin ||
         getId(projectDetails?.projectManagerId) === currentUserId;
+    const isProjectMember = projectDetails?.memberIds?.some(
+        (member) => getId(member) === currentUserId
+    );
     const canCommentOnTask =
         canManageTask ||
+        isProjectMember ||
         isTaskAssignedTo(task?.assignedTo, currentUserId);
 
     const fetchTaskDetails = useCallback(async () => {

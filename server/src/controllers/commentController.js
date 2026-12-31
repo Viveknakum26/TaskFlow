@@ -118,9 +118,12 @@ export const createComment = async (req, res) => {
         const isProjectManager =
             project.projectManagerId.toString() === req.user.id;
 
+        const isProjectMember = project.memberIds.some(
+            (memberId) => memberId.toString() === req.user.id
+        );
         const isAssignedMember = isTaskAssignedTo(task.assignedTo, req.user.id);
 
-        if (!isAdmin && !isProjectManager && !isAssignedMember) {
+        if (!isAdmin && !isProjectManager && !isProjectMember && !isAssignedMember) {
             return res.status(403).json({
                 message: "You don't have permission to comment on this task"
             });
