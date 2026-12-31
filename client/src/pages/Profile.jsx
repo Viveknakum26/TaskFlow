@@ -1,5 +1,6 @@
 
 import { useEffect, useRef, useState } from "react";
+import { useLocation } from "react-router-dom";
 import Sidebar from "../components/Sidebar";
 import Topbar from "../components/Topbar";
 import WorkspaceLoader from "../components/WorkspaceLoader";
@@ -9,13 +10,16 @@ import {
 } from "../services/userService";
 
 const Profile = () => {
+    const location = useLocation();
     const [profile, setProfile] = useState(null);
     const [formData, setFormData] = useState({
         name: "",
         email: ""
     });
 
-    const [isEditing, setIsEditing] = useState(false);
+    const [isEditing, setIsEditing] = useState(
+        () => Boolean(location.state?.editProfile)
+    );
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState("");
@@ -46,7 +50,7 @@ const Profile = () => {
     }, []);
 
     useEffect(() => {
-        if (!isEditing) return undefined;
+        if (!isEditing || loading) return undefined;
 
         const frameId = window.requestAnimationFrame(() => {
             nameInputRef.current?.scrollIntoView({
@@ -57,7 +61,7 @@ const Profile = () => {
         });
 
         return () => window.cancelAnimationFrame(frameId);
-    }, [isEditing]);
+    }, [isEditing, loading]);
 
     const handleChange = (e) => {
         setFormData({

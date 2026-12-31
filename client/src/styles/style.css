@@ -12028,17 +12028,17 @@ body {
     align-items: center;
     justify-content: center;
     padding: 0 14px;
-    border: 1px solid #18253b;
+    border: 1px solid var(--dash-action-bg);
     border-radius: 9px;
-    background: #18253b;
-    color: #f6f8fc;
+    background: var(--dash-action-bg);
+    color: var(--dash-action-text);
     font-size: 12px;
     font-weight: 650;
     text-decoration: none;
 }
 
 .settings-link:hover {
-    background: #263a58;
+    background: var(--dash-action-hover);
 }
 
 .settings-link--secondary {
@@ -12070,6 +12070,64 @@ body {
 
 [data-theme="dark"] .settings-switch.is-on {
     background: #a4ce4f;
+}
+
+[data-theme="dark"] .settings-link {
+    border-color: #c4f06a;
+    background: #c4f06a;
+    color: #17243a;
+}
+
+[data-theme="dark"] .settings-link:hover {
+    border-color: #d9f7a2;
+    background: #d9f7a2;
+}
+
+[data-theme="dark"] .settings-link--secondary {
+    border-color: #40516c;
+    background: #1c2a40;
+    color: #edf2f9;
+}
+
+[data-theme="dark"] .settings-link--secondary:hover {
+    border-color: #8eae50;
+    background: #24344d;
+}
+
+[data-theme="dark"] .task-view-details-btn {
+    border: 1px solid #c4f06a;
+    background: #c4f06a;
+    color: #17243a;
+}
+
+[data-theme="dark"] .task-view-details-btn:hover {
+    border-color: #d9f7a2;
+    background: #d9f7a2;
+    color: #17243a;
+}
+
+[data-theme="dark"] .task-details-page .task-detail-description,
+[data-theme="dark"] .task-details-page .task-details-card-heading {
+    border-color: #2a3951;
+}
+
+[data-theme="dark"] .task-details-page .task-detail-assignee,
+[data-theme="dark"] .task-details-page .task-activity-changes {
+    border-color: #34445c;
+    background: #1c2a40;
+    color: #edf2f9;
+}
+
+[data-theme="dark"] .task-details-page .task-comment-tool-btn {
+    border-color: #40516c;
+    background: #1c2a40;
+    color: #d4deeb;
+}
+
+[data-theme="dark"] .task-details-page .task-comment-tool-btn:hover:not(:disabled) {
+    border-color: #8eae50;
+    background: #24344d;
+    color: #edf2f9;
 }
 
 @media (max-width: 800px) {

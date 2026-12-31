@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
 import Sidebar from "../components/Sidebar";
@@ -47,6 +47,27 @@ const Settings = () => {
     );
     const [error, setError] = useState("");
     const [success, setSuccess] = useState("");
+
+    useEffect(() => {
+        const syncTheme = (event) => {
+            const nextTheme = event?.detail;
+            if (nextTheme === "light" || nextTheme === "dark") {
+                setTheme(nextTheme);
+            }
+        };
+        const syncStoredTheme = (event) => {
+            if (event.key === "taskflow-theme") {
+                setTheme(event.newValue === "dark" ? "dark" : "light");
+            }
+        };
+
+        window.addEventListener(THEME_CHANGED_EVENT, syncTheme);
+        window.addEventListener("storage", syncStoredTheme);
+        return () => {
+            window.removeEventListener(THEME_CHANGED_EVENT, syncTheme);
+            window.removeEventListener("storage", syncStoredTheme);
+        };
+    }, []);
 
     const handleThemeChange = (nextTheme) => {
         try {
@@ -234,7 +255,11 @@ const Settings = () => {
                             </div>
 
                             <div className="settings-account-actions">
-                                <Link to="/profile" className="settings-link">
+                                <Link
+                                    to="/profile"
+                                    state={{ editProfile: true }}
+                                    className="settings-link"
+                                >
                                     Edit profile
                                 </Link>
                                 <Link to="/forgot-password" className="settings-link settings-link--secondary">
