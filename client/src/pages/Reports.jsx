@@ -5,24 +5,33 @@ import autoTable from "jspdf-autotable";
 import Sidebar from "../components/Sidebar";
 import Topbar from "../components/Topbar";
 import WorkspaceLoader from "../components/WorkspaceLoader";
+import AppSelect from "../components/AppSelect";
 import { getReports } from "../services/reportService";
+import { getProjects } from "../services/projectService";
 
 const Reports = () => {
     const [report, setReport] = useState(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     const [selectedRange, setSelectedRange] = useState("all");
+    const [projects, setProjects] = useState([]);
+    const [selectedProjectId, setSelectedProjectId] = useState("");
+    const [projectLoadError, setProjectLoadError] = useState("");
     const [customStartDate, setCustomStartDate] = useState("");
     const [customEndDate, setCustomEndDate] = useState("");
     const [appliedStartDate, setAppliedStartDate] = useState("");
     const [appliedEndDate, setAppliedEndDate] = useState("");
 
-    const fetchReports = useCallback(async (startDate = "", endDate = "") => {
+    const fetchReports = useCallback(async (
+        startDate = "",
+        endDate = "",
+        projectId = ""
+    ) => {
         try {
             setLoading(true);
             setError("");
 
-            const data = await getReports(startDate, endDate);
+            const data = await getReports(startDate, endDate, projectId);
             setReport(data);
         } catch (err) {
             setError(err.message || "Unable to load reports.");
@@ -38,35 +47,13 @@ const Reports = () => {
         return `${year}-${month}-${day}`;
     };
 
-    const applyPresetRange = (range) => {
-        const today = new Date();
-        const endDate = formatDateForInput(today);
-        let start = new Date(today);
-
-        if (range === "7") start.setDate(start.getDate() - 6);
-        if (range === "30") start.setDate(start.getDate() - 29);
-        if (range === "90") start.setDate(start.getDate() - 89);
-        if (range === "month") {
-            start = new Date(today.getFullYear(), today.getMonth(), 1);
-        }
-
-        const startDate = formatDateForInput(start);
-
-        setSelectedRange(range);
-        setAppliedStartDate(startDate);
-        setAppliedEndDate(endDate);
-        setCustomStartDate(startDate);
-        setCustomEndDate(endDate);
-        fetchReports(startDate, endDate);
-    };
-
     const applyAllTime = () => {
         setSelectedRange("all");
         setAppliedStartDate("");
         setAppliedEndDate("");
         setCustomStartDate("");
         setCustomEndDate("");
-        fetchReports();
+        fetchReports("", "", selectedProjectId);
     };
 
     const applyCustomRange = () => {
@@ -83,12 +70,48 @@ const Reports = () => {
         setSelectedRange("custom");
         setAppliedStartDate(customStartDate);
         setAppliedEndDate(customEndDate);
-        fetchReports(customStartDate, customEndDate);
+        fetchReports(customStartDate, customEndDate, selectedProjectId);
+    };
+
+    const handleProjectChange = (projectId) => {
+        setSelectedProjectId(projectId);
+        fetchReports(appliedStartDate, appliedEndDate, projectId);
     };
 
     useEffect(() => {
         fetchReports();
     }, [fetchReports]);
+
+    useEffect(() => {
+        let isCurrent = true;
+        getProjects()
+            .then((availableProjects) => {
+                if (isCurrent) setProjects(availableProjects);
+            })
+            .catch((projectError) => {
+                if (isCurrent) {
+                    setProjectLoadError(
+                        projectError.message || "Unable to load projects."
+                    );
+                }
+            });
+
+        return () => {
+            isCurrent = false;
+        };
+    }, []);
+
+    const selectedProjectName = selectedProjectId
+        ? projects.find((project) => String(project._id) === selectedProjectId)?.name ||
+            report?.filters?.projectName || "Selected Project"
+        : "All Projects";
+    const reportPeriodLabel = appliedStartDate && appliedEndDate
+        ? `${appliedStartDate} to ${appliedEndDate}`
+        : "All Time";
+    const reportScopeLabel = `${selectedProjectName} | ${reportPeriodLabel}`;
+    const reportFileScope = reportScopeLabel
+        .replace(/[^a-z0-9]+/gi, "-")
+        .replace(/^-|-$/g, "");
 
     // Excel Export
     const downloadExcelReport = async () => {
@@ -349,7 +372,7 @@ const Reports = () => {
 
         workbook.Props = {
             Title: "TaskFlow Workspace Report",
-            Subject: "Project and Task Analytics",
+            Subject: `Project and Task Analytics - ${reportScopeLabel}`,
             Author: "TaskFlow",
             CreatedDate: new Date()
         };
@@ -358,7 +381,7 @@ const Reports = () => {
 
         XLSX.writeFile(
             workbook,
-            `TaskFlow-Workspace-Report-${fileDate}.xlsx`
+            `TaskFlow-Report-${reportFileScope}-${fileDate}.xlsx`
         );
     };
 
@@ -390,8 +413,8 @@ const Reports = () => {
         const completion = report.completionPercentage ?? 0;
 
         doc.setProperties({
-            title: "TaskFlow Workspace Report",
-            subject: "Project and Task Analytics",
+            title: `TaskFlow Report - ${reportScopeLabel}`,
+            subject: reportScopeLabel,
             author: "TaskFlow"
         });
 
@@ -429,25 +452,28 @@ const Reports = () => {
             15,
             58
         );
+        doc.setFontSize(10);
+        doc.setTextColor(...slate);
+        doc.text(reportScopeLabel, 15, 64);
 
         // Completion highlight
         doc.setFillColor(...lightSurface);
-        doc.roundedRect(15, 65, pageWidth - 30, 24, 3, 3, "F");
+        doc.roundedRect(15, 70, pageWidth - 30, 24, 3, 3, "F");
 
         doc.setTextColor(...navy);
         doc.setFont("helvetica", "bold");
         doc.setFontSize(12);
-        doc.text(`${completion}%`, 22, 80);
+        doc.text(`${completion}%`, 22, 85);
 
         doc.setFont("helvetica", "normal");
         doc.setFontSize(9);
-        doc.text("Overall Task Completion", 43, 80);
+        doc.text("Overall Task Completion", 43, 85);
 
         doc.setFont("helvetica", "bold");
         doc.text(
             `${completedTasks} / ${totalTasks} Tasks Completed`,
             pageWidth - 22,
-            80,
+            85,
             { align: "right" }
         );
 
@@ -482,7 +508,7 @@ const Reports = () => {
                 },
                 bodyStyles: {
                     textColor: [38, 55, 80],
-                    fontSize: 9,
+                    fontSize: 11,
                     cellPadding: 4
                 },
                 alternateRowStyles: {
@@ -501,7 +527,7 @@ const Reports = () => {
             return doc.lastAutoTable.finalY + 10;
         };
 
-        let currentY = 100;
+        let currentY = 105;
 
         currentY = addReportTable(
             "01. PROJECT OVERVIEW",
@@ -582,7 +608,7 @@ const Reports = () => {
         }
 
         const fileDate = new Date().toISOString().slice(0, 10);
-        doc.save(`TaskFlow-Workspace-Report-${fileDate}.pdf`);
+        doc.save(`TaskFlow-Report-${reportFileScope}-${fileDate}.pdf`);
     };
 
     const StatCard = ({ label, value, description, accent }) => (
@@ -661,7 +687,11 @@ const Reports = () => {
                             <button
                                 type="button"
                                 className="reports-refresh-btn"
-                                onClick={() => fetchReports(appliedStartDate, appliedEndDate)}
+                                onClick={() => fetchReports(
+                                    appliedStartDate,
+                                    appliedEndDate,
+                                    selectedProjectId
+                                )}
                                 disabled={loading}
                             >
                                 {loading ? "Refreshing..." : "Refresh Reports"}
@@ -672,90 +702,79 @@ const Reports = () => {
                     <section className="reports-date-filter">
                         <div className="reports-date-filter-heading">
                             <div>
-                                <h2>Report Date Range</h2>
+                                <h2>Report Filters</h2>
                                 <p>
-                                    Filter projects and tasks by their creation date.
-                                    {appliedStartDate && appliedEndDate
-                                        ? ` Showing ${appliedStartDate} to ${appliedEndDate}.`
-                                        : " Showing all available records."}
+                                    {`Showing ${reportScopeLabel}. Select a project and date range for the report.`}
                                 </p>
                             </div>
                         </div>
 
-                        <div className="reports-date-presets">
-                            <button
-                                type="button"
-                                className={`reports-refresh-btn ${selectedRange === "all" ? "active" : ""}`}
-                                onClick={applyAllTime}
-                                disabled={loading}
-                            >
-                                All Time
-                            </button>
-                            <button
-                                type="button"
-                                className={`reports-refresh-btn ${selectedRange === "7" ? "active" : ""}`}
-                                onClick={() => applyPresetRange("7")}
-                                disabled={loading}
-                            >
-                                Last 7 Days
-                            </button>
-                            <button
-                                type="button"
-                                className={`reports-refresh-btn ${selectedRange === "30" ? "active" : ""}`}
-                                onClick={() => applyPresetRange("30")}
-                                disabled={loading}
-                            >
-                                Last 30 Days
-                            </button>
-                            <button
-                                type="button"
-                                className={`reports-refresh-btn ${selectedRange === "90" ? "active" : ""}`}
-                                onClick={() => applyPresetRange("90")}
-                                disabled={loading}
-                            >
-                                Last 90 Days
-                            </button>
-                            <button
-                                type="button"
-                                className={`reports-refresh-btn ${selectedRange === "month" ? "active" : ""}`}
-                                onClick={() => applyPresetRange("month")}
-                                disabled={loading}
-                            >
-                                This Month
-                            </button>
-                        </div>
-
-                        <div className="reports-custom-date-range">
-                            <label>
-                                <span>From</span>
-                                <input
-                                    type="date"
-                                    value={customStartDate}
-                                    max={customEndDate || undefined}
-                                    onChange={(event) => setCustomStartDate(event.target.value)}
+                        <div className="reports-filter-controls">
+                            <div className="reports-date-controls">
+                                <button
+                                    type="button"
+                                    className={`reports-refresh-btn ${selectedRange === "all" ? "active" : ""}`}
+                                    onClick={applyAllTime}
                                     disabled={loading}
-                                />
-                            </label>
-                            <label>
-                                <span>To</span>
-                                <input
-                                    type="date"
-                                    value={customEndDate}
-                                    min={customStartDate || undefined}
-                                    max={formatDateForInput(new Date())}
-                                    onChange={(event) => setCustomEndDate(event.target.value)}
-                                    disabled={loading}
-                                />
-                            </label>
-                            <button
-                                type="button"
-                                className="reports-refresh-btn"
-                                onClick={applyCustomRange}
-                                disabled={loading || !customStartDate || !customEndDate}
-                            >
-                                Apply Custom Range
-                            </button>
+                                >
+                                    All Time
+                                </button>
+                                <label>
+                                    <span>Start date</span>
+                                    <input
+                                        type="date"
+                                        value={customStartDate}
+                                        max={customEndDate || undefined}
+                                        onChange={(event) => setCustomStartDate(event.target.value)}
+                                        disabled={loading}
+                                    />
+                                </label>
+                                <label>
+                                    <span>End date</span>
+                                    <input
+                                        type="date"
+                                        value={customEndDate}
+                                        min={customStartDate || undefined}
+                                        max={formatDateForInput(new Date())}
+                                        onChange={(event) => setCustomEndDate(event.target.value)}
+                                        disabled={loading}
+                                    />
+                                </label>
+                                <button
+                                    type="button"
+                                    className={`reports-refresh-btn ${selectedRange === "custom" ? "active" : ""}`}
+                                    onClick={applyCustomRange}
+                                    disabled={loading || !customStartDate || !customEndDate}
+                                >
+                                    Apply dates
+                                </button>
+                            </div>
+                            <AppSelect
+                                id="reports-project-filter"
+                                label="Project"
+                                className="reports-project-filter"
+                                value={selectedProjectId}
+                                onChange={handleProjectChange}
+                                menuTitle="Choose a project"
+                                disabled={loading || Boolean(projectLoadError)}
+                                options={[
+                                    {
+                                        value: "",
+                                        label: "All Projects",
+                                        description: "Include every accessible project",
+                                        mark: "ALL"
+                                    },
+                                    ...projects.map((project) => ({
+                                        value: String(project._id),
+                                        label: project.name,
+                                        description: "Include this project"
+                                    }))
+                                ]}
+                            />
                         </div>
+                        {projectLoadError && (
+                            <p className="reports-filter-error">{projectLoadError}</p>
+                        )}
                     </section>
 
                     {loading ? (
@@ -768,7 +787,11 @@ const Reports = () => {
                             <button
                                 type="button"
                                 className="reports-refresh-btn"
-                                onClick={() => fetchReports(appliedStartDate, appliedEndDate)}
+                                onClick={() => fetchReports(
+                                    appliedStartDate,
+                                    appliedEndDate,
+                                    selectedProjectId
+                                )}
                             >
                                 Try Again
                             </button>

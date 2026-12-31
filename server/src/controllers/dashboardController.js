@@ -4,6 +4,7 @@ import Task from "../models/Task.js";
 
 export const getDashboardStats = async (req, res) => {
     try {
+        const { projectId } = req.query;
         let projectFilter = {};
 
         // Admin can access all projects
@@ -16,14 +17,28 @@ export const getDashboardStats = async (req, res) => {
             };
         }
 
+        if (projectId) {
+            projectFilter = {
+                $and: [projectFilter, { _id: projectId }]
+            };
+        }
+
         // Get accessible projects
         const projects = await Project.find(projectFilter)
-            .select("_id memberIds projectManagerId");
+            .select("_id memberIds projectManagerId status");
 
         const projectIds = projects.map(project => project._id);
 
+        if (projectId && projectIds.length === 0) {
+            return res.status(404).json({ message: "Project Not Found" });
+        }
+
         // Prepare Task Filter
         let taskFilter = {};
+
+        if (req.user.role === "admin" && projectId) {
+            taskFilter = { projectId: { $in: projectIds } };
+        }
 
         if (req.user.role !== "admin") {
             const managedProjectIds = projects
@@ -120,6 +135,9 @@ export const getDashboardStats = async (req, res) => {
                     active: activeProjects,
                     completed: completedProjects
                 },
+                selectedProjectStatus: projectId
+                    ? projects[0]?.status || null
+                    : null,
                 tasks: {
                     total: totalTasks,
                     todo: todoTasks,

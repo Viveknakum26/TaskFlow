@@ -18,12 +18,14 @@ const getHeaders = () => {
 
 export const getReports = async (
     startDate = "",
-    endDate = ""
+    endDate = "",
+    projectId = ""
 ) => {
     const params = new URLSearchParams();
 
     if (startDate) params.set("startDate", startDate);
     if (endDate) params.set("endDate", endDate);
+    if (projectId) params.set("projectId", projectId);
 
     const query = params.toString();
 

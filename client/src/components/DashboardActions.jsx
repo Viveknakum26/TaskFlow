@@ -72,8 +72,8 @@ const DashboardActions = () => {
             path: "/projects"
         },
         {
-            title: "Create Task",
-            description: "Add a task to your workflow",
+            title: "Task List",
+            description: "View and track workspace tasks",
             icon: "task",
             tone: "gold",
             path: "/tasks"

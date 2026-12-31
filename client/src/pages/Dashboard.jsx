@@ -7,6 +7,7 @@ import WorkspaceLoader from "../components/WorkspaceLoader";
 import DashboardAnalytics from "../components/DashboardAnalytics.jsx";
 import DashboardWork from "../components/DashboardWork.jsx";
 import DashboardActions from "../components/DashboardActions.jsx";
+import AppSelect from "../components/AppSelect";
 
 import {
     getDashboardStats,
@@ -62,6 +63,7 @@ const Dashboard = () => {
     const [statistics, setStatistics] = useState(null);
     const [projects, setProjects] = useState([]);
     const [myTasks, setMyTasks] = useState([]);
+    const [selectedProject, setSelectedProject] = useState("");
 
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
@@ -75,9 +77,9 @@ const Dashboard = () => {
 
                 const [statsResult, projectsResult, tasksResult] =
                     await Promise.allSettled([
-                        getDashboardStats(),
+                        getDashboardStats({ projectId: selectedProject }),
                         getDashboardProjects(),
-                        getDashboardMyTasks()
+                        getDashboardMyTasks(selectedProject)
                     ]);
 
                 const errors = [];
@@ -122,14 +124,26 @@ const Dashboard = () => {
 
         loadDashboard();
 
-    }, []);
+    }, [selectedProject]);
+
+    const visibleProjects = selectedProject
+        ? projects.filter((project) => String(project._id) === selectedProject)
+        : projects;
 
     const totalProjects = statistics?.projects?.total ?? 0;
     const totalTasks = statistics?.tasks?.total ?? 0;
     const completedTasks = statistics?.tasks?.completed ?? 0;
-    const completionRate = totalTasks > 0
-        ? Math.round((completedTasks / totalTasks) * 100)
-        : 0;
+    const isSelectedProjectComplete = Boolean(
+        selectedProject && statistics?.selectedProjectStatus === "completed"
+    );
+    const completionRate = isSelectedProjectComplete
+        ? 100
+        : totalTasks > 0
+            ? Math.round((completedTasks / totalTasks) * 100)
+            : 0;
+    const completionSummary = isSelectedProjectComplete
+        ? `${visibleProjects[0]?.name || "This project"} is marked complete.`
+        : `Your team has completed ${completedTasks} of ${totalTasks} tasks so far. Keep the important work moving forward.`;
 
     const pendingTasks =
         (statistics?.tasks?.todo ?? 0) +
@@ -180,6 +194,29 @@ const Dashboard = () => {
                                 Track your projects, tasks and team performance.
                             </p>
                         </div>
+                        <AppSelect
+                            id="overview-project-filter"
+                            label="Project"
+                            className="overview-project-filter"
+                            variant="compact"
+                            showMarks={false}
+                            value={selectedProject}
+                            ariaLabel="Filter overview by project"
+                            menuTitle="Choose a project"
+                            onChange={setSelectedProject}
+                            options={[
+                                {
+                                    value: "",
+                                    label: "All Projects",
+                                    description: "View the full workspace"
+                                },
+                                ...projects.map((project) => ({
+                                    value: String(project._id),
+                                    label: project.name,
+                                    description: "View this project"
+                                }))
+                            ]}
+                        />
                     </section>
 
                     {!loading && statistics && (
@@ -189,13 +226,18 @@ const Dashboard = () => {
                                     <span /> WORKSPACE PULSE
                                 </span>
                                 <h2>Make room for <em>momentum.</em></h2>
-                                <p>Your team has completed {completedTasks} of {totalTasks} tasks so far. Keep the important work moving forward.</p>
+                                <p>{completionSummary}</p>
                                 <div className="dashboard-hero__signals">
                                     <span><i className="dashboard-hero__signal-dot dashboard-hero__signal-dot--lime" /> {statistics?.projects?.active ?? 0} active projects</span>
                                     <span><i className="dashboard-hero__signal-dot dashboard-hero__signal-dot--blue" /> {statistics?.tasks?.inProgress ?? 0} in progress</span>
                                 </div>
                             </div>
-                            <div className="dashboard-hero__visual" aria-label={`${completionRate}% of tasks completed`}>
+                            <div
+                                className="dashboard-hero__visual"
+                                aria-label={isSelectedProjectComplete
+                                    ? "Selected project is marked complete"
+                                    : `${completionRate}% of tasks completed`}
+                            >
                                 <div className="dashboard-hero__orbit dashboard-hero__orbit--outer" />
                                 <div className="dashboard-hero__orbit dashboard-hero__orbit--inner" />
                                 <div className="dashboard-hero__ring" style={{ "--completion": `${completionRate}%` }}>
@@ -244,7 +286,7 @@ const Dashboard = () => {
                             )}
 
                             <DashboardWork
-                                projects={projects}
+                                projects={visibleProjects}
                                 tasks={myTasks}
                             />
                         </>

@@ -17,8 +17,33 @@ const commentSchema = new mongoose.Schema(
 
         message: {
             type: String,
-            required: true,
-            trim: true
+            trim: true,
+            default: "",
+            maxlength: 1000
+        },
+
+        attachments: {
+            type: [
+                {
+                    fileId: {
+                        type: mongoose.Schema.Types.ObjectId,
+                        required: true
+                    },
+                    name: {
+                        type: String,
+                        required: true
+                    },
+                    mimeType: {
+                        type: String,
+                        default: "application/octet-stream"
+                    },
+                    size: {
+                        type: Number,
+                        required: true
+                    }
+                }
+            ],
+            default: []
         }
     },
     {

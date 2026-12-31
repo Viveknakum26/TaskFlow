@@ -12,7 +12,8 @@ import { getTaskById, updateTask } from "../services/taskService";
 import {
     getComments,
     createComment,
-    deleteComment
+    deleteComment,
+    getCommentAttachment
 } from "../services/commentService";
 import { getTaskActivities } from "../services/activityService";
 import {
@@ -59,6 +60,157 @@ const getId = (value) => {
     return String(value._id || value.id || value);
 };
 
+const MAX_COMMENT_ATTACHMENTS = 5;
+const MAX_COMMENT_ATTACHMENT_SIZE = 12 * 1024 * 1024;
+const ALLOWED_ATTACHMENT_EXTENSIONS = new Set([
+    "aac", "csv", "doc", "docx", "flac", "gif", "jpeg", "jpg",
+    "m4a", "mp3", "mp4", "ogg", "pdf", "png", "ppt", "pptx",
+    "rtf", "txt", "wav", "webm", "webp", "xls", "xlsx", "zip"
+]);
+
+const formatFileSize = (size) => {
+    if (size < 1024) return `${size} B`;
+    if (size < 1024 * 1024) return `${(size / 1024).toFixed(0)} KB`;
+    return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+};
+
+const isAudioAttachment = (attachment) => {
+    const extension = attachment.name?.split(".").pop()?.toLowerCase();
+    return attachment.mimeType?.startsWith("audio/") ||
+        ["aac", "flac", "m4a", "mp3", "ogg", "wav", "webm"].includes(extension);
+};
+
+const getAttachmentPreviewType = (attachment) => {
+    const extension = attachment.name?.split(".").pop()?.toLowerCase();
+
+    if (attachment.mimeType?.startsWith("image/") ||
+        ["gif", "jpeg", "jpg", "png", "webp"].includes(extension)) {
+        return "image";
+    }
+    if (isAudioAttachment(attachment)) return "audio";
+    if (attachment.mimeType === "application/pdf" || extension === "pdf") {
+        return "pdf";
+    }
+
+    return "";
+};
+
+const PendingAudioPreview = ({ file }) => {
+    const [audioUrl, setAudioUrl] = useState("");
+
+    useEffect(() => {
+        const url = URL.createObjectURL(file);
+        setAudioUrl(url);
+
+        return () => URL.revokeObjectURL(url);
+    }, [file]);
+
+    if (!audioUrl) return null;
+
+    return (
+        <audio
+            className="task-comment-pending-audio"
+            controls
+            preload="metadata"
+            src={audioUrl}
+            aria-label="Preview recorded voice message"
+        />
+    );
+};
+
+const TaskCommentAttachment = ({ commentId, attachment, onDownload, downloading }) => {
+    const [previewUrl, setPreviewUrl] = useState("");
+    const [previewError, setPreviewError] = useState("");
+    const previewType = getAttachmentPreviewType(attachment);
+
+    useEffect(() => {
+        if (!previewType) return undefined;
+
+        let isCurrent = true;
+        let objectUrl = "";
+
+        getCommentAttachment(commentId, attachment.fileId)
+            .then((blob) => {
+                if (!isCurrent) return;
+                objectUrl = URL.createObjectURL(blob);
+                setPreviewUrl(objectUrl);
+            })
+            .catch((error) => {
+                if (isCurrent) {
+                    setPreviewError(error.message || "Unable to preview this file.");
+                }
+            });
+
+        return () => {
+            isCurrent = false;
+            if (objectUrl) URL.revokeObjectURL(objectUrl);
+        };
+    }, [attachment.fileId, commentId, previewType]);
+
+    return (
+        <div className={`task-comment-attachment task-comment-attachment--${previewType || "file"}`}>
+            {previewType === "image" && previewUrl && (
+                <a
+                    className="task-comment-image-preview"
+                    href={previewUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label={`Open image ${attachment.name}`}
+                >
+                    <img src={previewUrl} alt={attachment.name} loading="lazy" />
+                </a>
+            )}
+
+            {previewType === "audio" && previewUrl && (
+                <audio
+                    className="task-comment-audio-player"
+                    controls
+                    preload="metadata"
+                    src={previewUrl}
+                    aria-label={`Audio attachment: ${attachment.name}`}
+                />
+            )}
+
+            {previewType === "pdf" && previewUrl && (
+                <iframe
+                    className="task-comment-pdf-preview"
+                    src={previewUrl}
+                    title={`PDF preview: ${attachment.name}`}
+                    loading="lazy"
+                />
+            )}
+
+            <div className="task-comment-attachment-bottom">
+                <div className="task-comment-attachment-info">
+                    <span className="task-comment-file-icon">
+                        {previewType === "audio"
+                            ? "AUDIO"
+                            : attachment.name.split(".").pop()?.toUpperCase()}
+                    </span>
+                    <span className="task-comment-file-name">
+                        <strong>{attachment.name}</strong>
+                        <small>{formatFileSize(attachment.size)}</small>
+                    </span>
+                </div>
+                <div className="task-comment-attachment-actions">
+                    {previewType && !previewUrl && (
+                        <span className="task-comment-preview-state" role="status">
+                            {previewError || "Loading preview..."}
+                        </span>
+                    )}
+                    <button
+                        type="button"
+                        onClick={onDownload}
+                        disabled={downloading}
+                    >
+                        {downloading ? "Downloading..." : "Download"}
+                    </button>
+                </div>
+            </div>
+        </div>
+    );
+};
+
 const TaskDetails = () => {
     const { taskId } = useParams();
     const navigate = useNavigate();
@@ -69,6 +221,9 @@ const TaskDetails = () => {
     const [activities, setActivities] = useState([]);
 
     const [commentMessage, setCommentMessage] = useState("");
+    const [commentAttachments, setCommentAttachments] = useState([]);
+    const [attachmentActionId, setAttachmentActionId] = useState("");
+    const [isRecordingAudio, setIsRecordingAudio] = useState(false);
     const [taskEditForm, setTaskEditForm] = useState({
         title: "",
         description: "",
@@ -89,6 +244,12 @@ const TaskDetails = () => {
     const [taskEditError, setTaskEditError] = useState("");
     const [activityError, setActivityError] = useState("");
     const commentInputRef = useRef(null);
+    const attachmentInputRef = useRef(null);
+    const mediaRecorderRef = useRef(null);
+    const mediaStreamRef = useRef(null);
+    const recordedChunksRef = useRef([]);
+    const recordedBytesRef = useRef(0);
+    const recordingLimitReachedRef = useRef(false);
 
     const currentUser = getSavedUser();
     const currentUserId = getId(currentUser);
@@ -103,6 +264,14 @@ const TaskDetails = () => {
     const canManageTask =
         isAdmin ||
         getId(projectDetails?.projectManagerId) === currentUserId;
+    const canCommentOnTask =
+        canManageTask ||
+        (
+            isTaskAssignedTo(task?.assignedTo, currentUserId) &&
+            projectDetails?.memberIds?.some(
+                (member) => getId(member) === currentUserId
+            )
+        );
 
     const fetchTaskDetails = useCallback(async () => {
         try {
@@ -131,6 +300,17 @@ const TaskDetails = () => {
     useEffect(() => {
         fetchTaskDetails();
     }, [fetchTaskDetails]);
+
+    useEffect(() => () => {
+        const recorder = mediaRecorderRef.current;
+        if (recorder) {
+            recorder.ondataavailable = null;
+            recorder.onerror = null;
+            recorder.onstop = null;
+            if (recorder.state === "recording") recorder.stop();
+        }
+        mediaStreamRef.current?.getTracks().forEach((track) => track.stop());
+    }, []);
 
     const startEditingTask = () => {
         setTaskEditForm({
@@ -210,8 +390,8 @@ const TaskDetails = () => {
 
         const message = commentMessage.trim();
 
-        if (!message) {
-            setCommentError("Please enter a comment.");
+        if (!message && commentAttachments.length === 0) {
+            setCommentError("Add a message or attach a file.");
             return;
         }
 
@@ -219,14 +399,25 @@ const TaskDetails = () => {
             setSubmitting(true);
             setCommentError("");
 
-            const newComment = await createComment(taskId, message);
+            const newComment = await createComment(
+                taskId,
+                message,
+                commentAttachments
+            );
 
             setComments((previous) => [...previous, newComment]);
             setCommentMessage("");
+            setCommentAttachments([]);
 
-            // Refresh activity history after adding a comment.
-            const updatedActivities = await getTaskActivities(taskId);
-            setActivities(updatedActivities);
+            try {
+                setActivities(await getTaskActivities(taskId));
+                setActivityError("");
+            } catch (activityRefreshError) {
+                setActivityError(
+                    activityRefreshError.message ||
+                    "Message sent, but activity history could not be refreshed."
+                );
+            }
         } catch (err) {
             setCommentError(err.message || "Unable to add comment.");
         } finally {
@@ -234,6 +425,166 @@ const TaskDetails = () => {
             window.requestAnimationFrame(() => {
                 commentInputRef.current?.focus();
             });
+        }
+    };
+
+    const handleAttachmentSelection = (event) => {
+        const selectedFiles = Array.from(event.target.files || []);
+        event.target.value = "";
+
+        if (selectedFiles.length === 0) return;
+
+        const acceptedFiles = [];
+        let selectionError = "";
+
+        for (const file of selectedFiles) {
+            const extension = file.name.split(".").pop()?.toLowerCase();
+
+            if (!ALLOWED_ATTACHMENT_EXTENSIONS.has(extension)) {
+                selectionError = `${file.name} is not a supported file type.`;
+                continue;
+            }
+            if (file.size > MAX_COMMENT_ATTACHMENT_SIZE) {
+                selectionError = `${file.name} is larger than 12 MB.`;
+                continue;
+            }
+            if (
+                commentAttachments.length + acceptedFiles.length >=
+                MAX_COMMENT_ATTACHMENTS
+            ) {
+                selectionError = "You can attach up to 5 files per message.";
+                break;
+            }
+
+            acceptedFiles.push(file);
+        }
+
+        if (acceptedFiles.length > 0) {
+            setCommentAttachments((previous) => [...previous, ...acceptedFiles]);
+        }
+        setCommentError(selectionError);
+    };
+
+    const handleRemovePendingAttachment = (fileIndex) => {
+        setCommentAttachments((previous) =>
+            previous.filter((file, index) => index !== fileIndex)
+        );
+    };
+
+    const stopAudioRecording = () => {
+        if (mediaRecorderRef.current?.state === "recording") {
+            mediaRecorderRef.current.stop();
+        }
+    };
+
+    const handleStartAudioRecording = async () => {
+        if (commentAttachments.length >= MAX_COMMENT_ATTACHMENTS) {
+            setCommentError("You can attach up to 5 files per message.");
+            return;
+        }
+        if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+            setCommentError("Audio recording is not supported by this browser.");
+            return;
+        }
+
+        try {
+            setCommentError("");
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            const preferredMimeType = "audio/webm;codecs=opus";
+            const recorderOptions = window.MediaRecorder.isTypeSupported(preferredMimeType)
+                ? { mimeType: preferredMimeType }
+                : undefined;
+            const recorder = new window.MediaRecorder(stream, recorderOptions);
+
+            mediaStreamRef.current = stream;
+            recordedChunksRef.current = [];
+            recordedBytesRef.current = 0;
+            recordingLimitReachedRef.current = false;
+            recorder.ondataavailable = (event) => {
+                if (event.data.size > 0) {
+                    if (
+                        recordedBytesRef.current + event.data.size >
+                        MAX_COMMENT_ATTACHMENT_SIZE
+                    ) {
+                        recordingLimitReachedRef.current = true;
+                        if (recorder.state === "recording") recorder.stop();
+                        return;
+                    }
+                    recordedBytesRef.current += event.data.size;
+                    recordedChunksRef.current.push(event.data);
+                }
+            };
+            recorder.onerror = () => {
+                setCommentError("Audio recording failed. Please try again.");
+            };
+            recorder.onstop = () => {
+                const blob = new Blob(recordedChunksRef.current, {
+                    type: recorder.mimeType || "audio/webm"
+                });
+                const extension = blob.type.includes("mp4")
+                    ? "mp4"
+                    : blob.type.includes("ogg")
+                        ? "ogg"
+                        : "webm";
+
+                stream.getTracks().forEach((track) => track.stop());
+                mediaStreamRef.current = null;
+                setIsRecordingAudio(false);
+                if (recordingLimitReachedRef.current) {
+                    setCommentError("Recording reached 12 MB and was stopped.");
+                }
+
+                if (blob.size === 0) {
+                    setCommentError("No audio was captured. Please try again.");
+                    return;
+                }
+                if (blob.size > MAX_COMMENT_ATTACHMENT_SIZE) {
+                    setCommentError("This recording is larger than 12 MB.");
+                    return;
+                }
+
+                const recording = new File(
+                    [blob],
+                    `voice-message-${Date.now()}.${extension}`,
+                    { type: blob.type }
+                );
+                setCommentAttachments((previous) =>
+                    previous.length < MAX_COMMENT_ATTACHMENTS
+                        ? [...previous, recording]
+                        : previous
+                );
+            };
+
+            mediaRecorderRef.current = recorder;
+            recorder.start(1000);
+            setIsRecordingAudio(true);
+        } catch (error) {
+            setCommentError(
+                error.name === "NotAllowedError"
+                    ? "Allow microphone access to record audio."
+                    : "Unable to start audio recording."
+            );
+        }
+    };
+
+    const handleDownloadAttachment = async (comment, attachment) => {
+        const actionId = `${comment._id}:${attachment.fileId}`;
+
+        try {
+            setAttachmentActionId(actionId);
+            const blob = await getCommentAttachment(comment._id, attachment.fileId);
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = attachment.name;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        } catch (error) {
+            setCommentError(error.message || "Unable to download attachment.");
+        } finally {
+            setAttachmentActionId("");
         }
     };
 
@@ -603,10 +954,11 @@ const TaskDetails = () => {
                                     </div>
                                 )}
 
-                                <form
-                                    className="task-comment-form"
-                                    onSubmit={handleAddComment}
-                                >
+                                {canCommentOnTask && (
+                                    <form
+                                        className="task-comment-form"
+                                        onSubmit={handleAddComment}
+                                    >
                                     <textarea
                                         ref={commentInputRef}
                                         value={commentMessage}
@@ -618,24 +970,147 @@ const TaskDetails = () => {
                                         aria-label="Message your team"
                                         rows="2"
                                         maxLength="1000"
-                                        disabled={submitting}
+                                        disabled={submitting || isRecordingAudio}
                                     />
+
+                                    <div className="task-comment-tools">
+                                        <input
+                                            ref={attachmentInputRef}
+                                            className="task-comment-file-input"
+                                            type="file"
+                                            multiple
+                                            accept=".aac,.csv,.doc,.docx,.flac,.gif,.jpeg,.jpg,.m4a,.mp3,.mp4,.ogg,.pdf,.png,.ppt,.pptx,.rtf,.txt,.wav,.webm,.webp,.xls,.xlsx,.zip"
+                                            onChange={handleAttachmentSelection}
+                                            disabled={submitting || isRecordingAudio}
+                                            aria-label="Choose files to attach"
+                                        />
+                                        <button
+                                            type="button"
+                                            className="task-comment-tool-btn"
+                                            onClick={() => attachmentInputRef.current?.click()}
+                                            disabled={
+                                                submitting ||
+                                                isRecordingAudio ||
+                                                commentAttachments.length >= MAX_COMMENT_ATTACHMENTS
+                                            }
+                                        >
+                                            <span aria-hidden="true">＋</span>
+                                            Attach files
+                                        </button>
+                                        <span className="task-comment-attachment-limit">
+                                            5 files · 12 MB each
+                                        </span>
+                                    </div>
+
+                                    {isRecordingAudio && (
+                                        <div
+                                            className="task-comment-recording-status"
+                                            role="status"
+                                        >
+                                            <span /> Recording audio
+                                        </div>
+                                    )}
+
+                                    {commentAttachments.length > 0 && (
+                                        <div className="task-comment-pending-files">
+                                            {commentAttachments.map((file, index) => {
+                                                const isVoiceMessage = file.type.startsWith("audio/");
+
+                                                return (
+                                                    <div
+                                                        className="task-comment-pending-file"
+                                                        key={`${file.name}-${file.size}-${index}`}
+                                                    >
+                                                        <span className="task-comment-file-icon">
+                                                            {isVoiceMessage
+                                                                ? "VOICE"
+                                                                : file.name.split(".").pop()?.toUpperCase()}
+                                                        </span>
+                                                        <span className="task-comment-file-name">
+                                                            <strong>
+                                                                {isVoiceMessage
+                                                                    ? "Voice message"
+                                                                    : file.name}
+                                                            </strong>
+                                                            <small>{formatFileSize(file.size)}</small>
+                                                        </span>
+                                                        {isVoiceMessage && (
+                                                            <PendingAudioPreview file={file} />
+                                                        )}
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleRemovePendingAttachment(index)}
+                                                            disabled={submitting || isRecordingAudio}
+                                                            aria-label={`Remove ${isVoiceMessage ? "voice message" : file.name}`}
+                                                        >
+                                                            Remove
+                                                        </button>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
 
                                     <div className="task-comment-form-footer">
                                         <span>
-                                            {commentMessage.length}/1000 · Enter to send
+                                            {isRecordingAudio
+                                                ? "Recording..."
+                                                : `${commentMessage.length}/1000`}
                                         </span>
 
-                                        <button
-                                            type="submit"
-                                            disabled={submitting}
-                                        >
-                                            {submitting
-                                                ? "Sending..."
-                                                : "Send message"}
-                                        </button>
+                                        <div className="task-comment-send-actions">
+                                            <button
+                                                type="button"
+                                                className={`task-comment-mic-btn${isRecordingAudio ? " is-recording" : ""}`}
+                                                onClick={
+                                                    isRecordingAudio
+                                                        ? stopAudioRecording
+                                                        : handleStartAudioRecording
+                                                }
+                                                disabled={
+                                                    submitting ||
+                                                    (!isRecordingAudio &&
+                                                        commentAttachments.length >= MAX_COMMENT_ATTACHMENTS)
+                                                }
+                                                aria-label={
+                                                    isRecordingAudio
+                                                        ? "Stop audio recording"
+                                                        : "Record audio message"
+                                                }
+                                                aria-pressed={isRecordingAudio}
+                                                title={
+                                                    isRecordingAudio
+                                                        ? "Stop recording"
+                                                        : "Record audio message"
+                                                }
+                                            >
+                                                {isRecordingAudio ? (
+                                                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                                                        <rect x="7" y="7" width="10" height="10" rx="2" />
+                                                    </svg>
+                                                ) : (
+                                                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                                                        <rect x="9" y="3" width="6" height="12" rx="3" />
+                                                        <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3m-3 0h6" />
+                                                    </svg>
+                                                )}
+                                            </button>
+                                            <button
+                                                type="submit"
+                                                disabled={
+                                                    submitting ||
+                                                    isRecordingAudio ||
+                                                    (!commentMessage.trim() && commentAttachments.length === 0)
+                                                }
+                                            >
+                                                {submitting
+                                                    ? "Sending..."
+                                                    : "Send message"}
+                                            </button>
+                                        </div>
                                     </div>
-                                </form>
+                                    </form>
+                                )}
 
                                 <div
                                     className="task-comments-list"
@@ -662,7 +1137,7 @@ const TaskDetails = () => {
                                                         isOwnComment
                                                             ? "task-comment-item--own"
                                                             : ""
-                                                    }`}
+                                                    }${comment.attachments?.length ? " task-comment-item--has-attachments" : ""}`}
                                                     key={comment._id}
                                                 >
                                                     <div className="task-comment-avatar">
@@ -710,7 +1185,29 @@ const TaskDetails = () => {
                                                             )}
                                                         </div>
 
-                                                        <p>{comment.message}</p>
+                                                        {comment.message && (
+                                                            <p>{comment.message}</p>
+                                                        )}
+
+                                                        {comment.attachments?.length > 0 && (
+                                                            <div className="task-comment-attachments">
+                                                                {comment.attachments.map((attachment) => {
+                                                                    const actionId = `${comment._id}:${attachment.fileId}`;
+
+                                                                    return (
+                                                                        <TaskCommentAttachment
+                                                                            key={attachment.fileId}
+                                                                            commentId={comment._id}
+                                                                            attachment={attachment}
+                                                                            onDownload={() =>
+                                                                                handleDownloadAttachment(comment, attachment)
+                                                                            }
+                                                                            downloading={attachmentActionId === actionId}
+                                                                        />
+                                                                    );
+                                                                })}
+                                                            </div>
+                                                        )}
                                                     </div>
                                                 </div>
                                             );

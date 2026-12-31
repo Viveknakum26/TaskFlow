@@ -5,6 +5,7 @@ import Comment from "../models/Comment.js";
 import TaskActivity from "../models/TaskActivity.js";
 import User from "../models/User.js";
 import { getTaskAssigneeIds } from "../utils/taskAssignees.js";
+import { createNotifications } from "../utils/createNotifications.js";
 
 // Create New Project
 export const createProject = async (req, res) => {
@@ -158,6 +159,8 @@ export const updateProject = async (req, res) => {
             });
         }
 
+        const previousStatus = project.status;
+
         // Check Permission
         const isAdmin = req.user.role === "admin";
 
@@ -200,10 +203,38 @@ export const updateProject = async (req, res) => {
                 });
             }
 
+            if (status === "completed" && project.status !== "completed") {
+                const openTaskCount = await Task.countDocuments({
+                    projectId: project._id,
+                    status: { $ne: "done" }
+                });
+
+                if (openTaskCount > 0) {
+                    return res.status(409).json({
+                        message: `This project still has ${openTaskCount} open task${openTaskCount === 1 ? "" : "s"}. Complete them before completing the project.`,
+                        openTaskCount
+                    });
+                }
+            }
+
             project.status = status;
         }
 
         await project.save();
+
+        if (previousStatus !== project.status) {
+            await createNotifications({
+                recipientIds: project.memberIds,
+                actorId: req.user.id,
+                type: "project_status_changed",
+                title: project.status === "completed"
+                    ? "Project completed"
+                    : "Project reopened",
+                message: `${project.name} is now marked ${project.status}.`,
+                toastEligible: project.status === "completed",
+                project
+            });
+        }
 
         return res.status(200).json({
             message: "Project Updated Successfully",
@@ -357,6 +388,15 @@ export const addProjectMember = async (req, res) => {
         // Add Member
         project.memberIds.push(userId);
         await project.save();
+
+        await createNotifications({
+            recipientIds: [userId],
+            actorId: req.user.id,
+            type: "project_added",
+            title: "Added to a project",
+            message: `You were added to the ${project.name} project.`,
+            project
+        });
 
         return res.status(200).json({
             message: "Project Member Added Successfully",

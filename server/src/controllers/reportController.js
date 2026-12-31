@@ -4,7 +4,7 @@ import Task from "../models/Task.js";
 
 export const getReports = async (req, res) => {
     try {
-        const { startDate, endDate } = req.query;
+        const { startDate, endDate, projectId } = req.query;
 
         // Validate date range
         let dateFilter = {};
@@ -68,11 +68,24 @@ export const getReports = async (req, res) => {
         // Fetch all accessible projects for permission checks
         const accessibleProjects = await Project.find(
             projectAccessFilter
-        ).select("_id projectManagerId memberIds");
+        ).select("_id name projectManagerId memberIds");
+
+        const selectedProject = projectId
+            ? accessibleProjects.find(
+                (project) => project._id.toString() === projectId
+            )
+            : null;
+
+        if (projectId && !selectedProject) {
+            return res.status(404).json({
+                message: "Project not found or not available to this account."
+            });
+        }
 
         // Project statistics use the selected date range
         const projectFilter = {
             ...projectAccessFilter,
+            ...(projectId ? { _id: projectId } : {}),
             ...dateFilter
         };
 
@@ -124,6 +137,7 @@ export const getReports = async (req, res) => {
         // Task statistics use the selected date range
         const taskFilter = {
             ...taskAccessFilter,
+            ...(projectId ? { projectId } : {}),
             ...dateFilter
         };
 
@@ -172,7 +186,9 @@ export const getReports = async (req, res) => {
             message: "Reports Retrieved Successfully",
             filters: {
                 startDate: startDate || null,
-                endDate: endDate || null
+                endDate: endDate || null,
+                projectId: projectId || null,
+                projectName: selectedProject?.name || null
             },
             report: {
                 projects: {

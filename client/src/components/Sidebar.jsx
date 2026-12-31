@@ -1,5 +1,12 @@
 
+import { useEffect, useState } from "react";
 import { NavLink } from "react-router-dom";
+import {
+    MOBILE_NAVIGATION_CLOSE_EVENT,
+    MOBILE_NAVIGATION_TOGGLE_EVENT,
+    closeMobileNavigation,
+    publishMobileNavigationState
+} from "../utils/mobileNavigation";
 
 const SidebarIcon = ({ type }) => {
     const icons = {
@@ -56,6 +63,12 @@ const SidebarIcon = ({ type }) => {
                 <circle cx="15" cy="12" r="1.7" />
                 <circle cx="8" cy="18" r="1.7" />
             </>
+        ),
+        profile: (
+            <>
+                <circle cx="12" cy="8" r="3.5" />
+                <path d="M4.5 20c.5-3.5 2.9-5.5 7.5-5.5s7 2 7.5 5.5" />
+            </>
         )
     };
 
@@ -75,6 +88,45 @@ const SidebarIcon = ({ type }) => {
 };
 
 const Sidebar = () => {
+    const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+    useEffect(() => {
+        const handleToggle = () => {
+            setMobileMenuOpen((isOpen) => !isOpen);
+        };
+        const handleClose = () => {
+            setMobileMenuOpen(false);
+        };
+        const handleKeyDown = (event) => {
+            if (event.key === "Escape") closeMobileNavigation();
+        };
+
+        window.addEventListener(MOBILE_NAVIGATION_TOGGLE_EVENT, handleToggle);
+        window.addEventListener(MOBILE_NAVIGATION_CLOSE_EVENT, handleClose);
+        window.addEventListener("keydown", handleKeyDown);
+
+        return () => {
+            window.removeEventListener(MOBILE_NAVIGATION_TOGGLE_EVENT, handleToggle);
+            window.removeEventListener(MOBILE_NAVIGATION_CLOSE_EVENT, handleClose);
+            window.removeEventListener("keydown", handleKeyDown);
+        };
+    }, []);
+
+    useEffect(() => {
+        publishMobileNavigationState(mobileMenuOpen);
+    }, [mobileMenuOpen]);
+
+    useEffect(() => {
+        if (!mobileMenuOpen) return undefined;
+
+        const previousOverflow = document.body.style.overflow;
+        document.body.style.overflow = "hidden";
+
+        return () => {
+            document.body.style.overflow = previousOverflow;
+        };
+    }, [mobileMenuOpen]);
+
     let currentUser = null;
 
     try {
@@ -125,14 +177,14 @@ const Sidebar = () => {
             icon: "reports"
         },
         {
-            name: "My Profile",
-            path: "/profile",
-            icon: "team"
-        },
-        {
             name: "Settings",
             path: "/settings",
             icon: "settings"
+        },
+        {
+            name: "My Profile",
+            path: "/profile",
+            icon: "profile"
         }
     ];
 
@@ -141,43 +193,88 @@ const Sidebar = () => {
     );
 
     return (
-        <aside className="sidebar">
-            <div className="sidebar-brand">
-                <div className="sidebar-brand__logo">
-                    W
+        <>
+            {mobileMenuOpen && (
+                <button
+                    type="button"
+                    className="sidebar-mobile-backdrop"
+                    onClick={closeMobileNavigation}
+                    aria-label="Close navigation menu"
+                />
+            )}
+            <aside
+                className={`sidebar${mobileMenuOpen ? " sidebar--mobile-open" : ""}`}
+                id="workspace-navigation"
+            >
+                <div className="sidebar-brand">
+                    <div className="sidebar-brand__logo">
+                        T
+                    </div>
+
+                    <span className="sidebar-brand__name">TaskFlow</span>
+                    <button
+                        type="button"
+                        className="sidebar-mobile-close"
+                        onClick={closeMobileNavigation}
+                        aria-label="Close navigation menu"
+                    >
+                        <span />
+                        <span />
+                    </button>
                 </div>
 
-                <span className="sidebar-brand__name">TaskFlow</span>
-            </div>
+                <nav className="sidebar-nav">
+                    <p className="sidebar-nav__label">
+                        WORKSPACE
+                    </p>
 
-            <nav className="sidebar-nav">
-                <p className="sidebar-nav__label">
-                    WORKSPACE
-                </p>
+                    {visibleMenuItems.map((item) => (
+                        <NavLink
+                            key={item.path}
+                            to={item.path}
+                            end={item.path === "/dashboard"}
+                            onClick={closeMobileNavigation}
+                            className={({ isActive }) =>
+                                `sidebar-nav__link ${item.path === "/profile" ? "sidebar-nav__link--profile" : ""} ${isActive ? "active" : ""}`
+                            }
+                        >
+                            {item.path === "/profile" ? (
+                                <>
+                                    <span className="sidebar-nav__icon sidebar-nav__profile-default-icon">
+                                        <SidebarIcon type={item.icon} />
+                                    </span>
+                                    <span className="sidebar-nav__profile-default-name">{item.name}</span>
+                                    <span className="sidebar-nav__profile-avatar">
+                                        {(currentUser?.name || "U")
+                                            .trim()
+                                            .split(/\s+/)
+                                            .slice(0, 2)
+                                            .map((part) => part[0]?.toUpperCase())
+                                            .join("")}
+                                    </span>
+                                    <span className="sidebar-nav__profile-label">
+                                        <strong>{currentUser?.name || "My Profile"}</strong>
+                                        <small>My Profile</small>
+                                    </span>
+                                </>
+                            ) : (
+                                <>
+                                    <span className="sidebar-nav__icon">
+                                        <SidebarIcon type={item.icon} />
+                                    </span>
+                                    <span>{item.name}</span>
+                                </>
+                            )}
+                        </NavLink>
+                    ))}
+                </nav>
 
-                {visibleMenuItems.map((item) => (
-                    <NavLink
-                        key={item.path}
-                        to={item.path}
-                        end={item.path === "/dashboard"}
-                        className={({ isActive }) =>
-                            `sidebar-nav__link ${isActive ? "active" : ""}`
-                        }
-                    >
-                        <span className="sidebar-nav__icon">
-                            <SidebarIcon type={item.icon} />
-                        </span>
-
-                        <span>{item.name}</span>
-                    </NavLink>
-                ))}
-            </nav>
-
-            <div className="sidebar-footer">
-                <p>TaskFlow Workspace</p>
-                <span>Manage work. Stay productive.</span>
-            </div>
-        </aside>
+                <div className="sidebar-footer">
+                    <p>TaskFlow Workspace</p>
+                    <span>Manage work. Stay productive.</span>
+                </div>
+            </aside>
+        </>
     );
 };
 

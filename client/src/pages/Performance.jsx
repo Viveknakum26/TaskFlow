@@ -182,42 +182,37 @@ function Performance() {
                                 Track assigned tasks, completed work and team progress.
                             </p>
                         </div>
-
+                        <AppSelect
+                            id="performance-project"
+                            label="Project"
+                            className="performance-project-filter"
+                            value={selectedProject}
+                            onChange={handleProjectChange}
+                            menuTitle="Filter by project"
+                            options={[
+                                {
+                                    value: "",
+                                    label: "All Projects",
+                                    description: "Show every project",
+                                    mark: "ALL"
+                                },
+                                ...projects.map((project) => ({
+                                    value: project._id,
+                                    label: project.name,
+                                    description: "Project"
+                                }))
+                            ]}
+                        />
                     </section>
 
                     <section className="performance-filter-panel">
                         <div className="performance-filter-heading">
                             <div>
-                                <h2>Performance Filters</h2>
-                                <p>
-                                    Filter employee performance by project or employee.
-                                </p>
+                                <h2>Employee Filter</h2>
                             </div>
                         </div>
 
                         <div className="performance-filter-controls">
-                            <AppSelect
-                                id="performance-project"
-                                label="Project"
-                                className="performance-filter-field"
-                                value={selectedProject}
-                                onChange={handleProjectChange}
-                                menuTitle="Filter by project"
-                                options={[
-                                    {
-                                        value: "",
-                                        label: "All Projects",
-                                        description: "Show every project",
-                                        mark: "ALL"
-                                    },
-                                    ...projects.map((project) => ({
-                                        value: project._id,
-                                        label: project.name,
-                                        description: "Project"
-                                    }))
-                                ]}
-                            />
-
                             <AppSelect
                                 id="performance-employee"
                                 label="Employee"

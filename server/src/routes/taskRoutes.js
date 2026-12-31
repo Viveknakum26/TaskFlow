@@ -54,6 +54,11 @@ router.get(
             .isLength({ max: 100 })
             .withMessage("Search must not exceed 100 characters"),
 
+        query("projectId")
+            .optional()
+            .isMongoId()
+            .withMessage("Invalid Project ID"),
+
         query("status")
             .optional()
             .isIn(["todo", "in_progress", "done"])

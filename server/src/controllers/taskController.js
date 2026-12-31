@@ -9,6 +9,7 @@ import {
     getTaskAssigneeIds,
     isTaskAssignedTo
 } from "../utils/taskAssignees.js";
+import { createNotifications } from "../utils/createNotifications.js";
 
 const validateTaskAssignees = async (value, project) => {
     const assigneeIds = getTaskAssigneeIds(value);
@@ -62,12 +63,19 @@ export const getTasks = async (req, res) => {
     try {
         const {
             search,
+            projectId,
             status,
             priority,
             assignedTo,
             sortBy = "createdAt",
             sortOrder = "desc"
         } = req.query;
+
+        if (projectId && !mongoose.isValidObjectId(projectId)) {
+            return res.status(400).json({
+                message: "Invalid Project ID"
+            });
+        }
 
         // Validate Filters
         if (
@@ -125,11 +133,27 @@ export const getTasks = async (req, res) => {
                 project => project._id
             );
 
+            if (
+                projectId &&
+                !projectIds.some(
+                    accessibleProjectId =>
+                        accessibleProjectId.toString() === projectId
+                )
+            ) {
+                return res.status(403).json({
+                    message: "You don't have permission to view tasks in this project"
+                });
+            }
+
             // Members and Project Managers can view
             // all tasks in their accessible projects
             taskFilter.projectId = {
                 $in: projectIds
             };
+        }
+
+        if (projectId) {
+            taskFilter.projectId = projectId;
         }
 
         // Search by Task Title
@@ -179,6 +203,7 @@ export const getTasks = async (req, res) => {
             count: tasks.length,
             filters: {
                 search: search || null,
+                projectId: projectId || null,
                 status: status || null,
                 priority: priority || null,
                 assignedTo: assignedTo || null,
@@ -353,6 +378,16 @@ export const createTask = async (req, res) => {
             details: {
                 title: task.title
             }
+        });
+
+        await createNotifications({
+            recipientIds: assignmentValidation.assigneeIds,
+            actorId: req.user.id,
+            type: "task_assigned",
+            title: "New task assigned",
+            message: `You were assigned "${task.title}" in "${project.name}".`,
+            project,
+            task
         });
 
         return res.status(201).json({
@@ -590,6 +625,9 @@ export const updateTask = async (req, res) => {
     }
 
         const currentAssignedTo = getTaskAssigneeIds(task.assignedTo).sort();
+        const newlyAssignedIds = currentAssignedTo.filter(
+            (assigneeId) => !previousValues.assignedTo.includes(assigneeId)
+        );
 
         if (
             JSON.stringify(previousValues.assignedTo) !==
@@ -608,6 +646,48 @@ export const updateTask = async (req, res) => {
                 actorId: req.user.id,
                 action: "Task Updated",
                 details: { changes }
+            });
+        }
+
+        if (newlyAssignedIds.length > 0) {
+            await createNotifications({
+                recipientIds: newlyAssignedIds,
+                actorId: req.user.id,
+                type: "task_assigned",
+                title: "New task assigned",
+                message: `You were assigned "${task.title}" in "${project.name}".`,
+                project,
+                task
+            });
+        }
+
+        if (changes.status) {
+            const statusLabels = {
+                todo: "To do",
+                in_progress: "In progress",
+                done: "Completed"
+            };
+            const statusRecipients = [
+                ...currentAssignedTo,
+                task.createdBy,
+                project.projectManagerId
+            ].filter(
+                (recipientId) =>
+                    String(recipientId) !== req.user.id &&
+                    !newlyAssignedIds.includes(String(recipientId))
+            );
+
+            await createNotifications({
+                recipientIds: statusRecipients,
+                actorId: req.user.id,
+                type: "task_status_changed",
+                title: task.status === "done"
+                    ? "Task completed"
+                    : "Task status updated",
+                message: `"${task.title}" moved from ${statusLabels[previousValues.status]} to ${statusLabels[task.status]} in "${project.name}".`,
+                toastEligible: task.status === "done",
+                project,
+                task
             });
         }
 

@@ -6,6 +6,7 @@ import Sidebar from "../components/Sidebar";
 import Topbar from "../components/Topbar";
 import WorkspaceLoader from "../components/WorkspaceLoader";
 import AppSelect from "../components/AppSelect";
+import { getTasks } from "../services/taskService";
 
 import {
     getProjectById,
@@ -16,12 +17,33 @@ import {
     getAvailableProjectMembers
 } from "../services/projectService";
 
+const getSavedUser = () => {
+    try {
+        const savedUser =
+            localStorage.getItem("user") ||
+            sessionStorage.getItem("user");
+
+        return savedUser ? JSON.parse(savedUser) : null;
+    } catch {
+        return null;
+    }
+};
+
+const getId = (value) => {
+    if (!value) return "";
+
+    return String(value._id || value.id || value);
+};
+
 const ProjectDetails = () => {
     const { projectId } = useParams();
     const navigate = useNavigate();
 
     const [project, setProject] = useState(null);
+    const [tasks, setTasks] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [tasksLoading, setTasksLoading] = useState(true);
+    const [tasksError, setTasksError] = useState("");
     const [error, setError] = useState("");
     const [success, setSuccess] = useState("");
 
@@ -38,6 +60,16 @@ const ProjectDetails = () => {
     const [availableMembers, setAvailableMembers] = useState([]);
     const [selectedMember, setSelectedMember] = useState("");
     const [memberLoading, setMemberLoading] = useState(false);
+    const [isStatusUpdating, setIsStatusUpdating] = useState(false);
+    const currentUser = getSavedUser();
+    const canManageProject =
+        currentUser?.role === "admin" ||
+        getId(project?.projectManagerId) === getId(currentUser);
+    const completedTaskCount = tasks.filter((task) => task.status === "done").length;
+    const openTaskCount = tasks.length - completedTaskCount;
+    const taskCompletionPercentage = tasks.length > 0
+        ? Math.round((completedTaskCount / tasks.length) * 100)
+        : project?.status === "completed" ? 100 : 0;
 
     // Fetch Project Details
     const fetchProject = useCallback(async () => {
@@ -61,6 +93,20 @@ const ProjectDetails = () => {
         }
     }, [projectId]);
 
+    const fetchProjectTasks = useCallback(async () => {
+        try {
+            setTasksLoading(true);
+            setTasksError("");
+
+            const data = await getTasks({ projectId });
+            setTasks(Array.isArray(data) ? data : []);
+        } catch (error) {
+            setTasksError(error.message || "Unable to load project tasks.");
+        } finally {
+            setTasksLoading(false);
+        }
+    }, [projectId]);
+
     // Fetch Available Members
     const fetchAvailableMembers = useCallback(async () => {
         try {
@@ -74,8 +120,16 @@ const ProjectDetails = () => {
 
     useEffect(() => {
         fetchProject();
-        fetchAvailableMembers();
-    }, [fetchProject, fetchAvailableMembers]);
+        fetchProjectTasks();
+    }, [fetchProject, fetchProjectTasks]);
+
+    useEffect(() => {
+        if (canManageProject) {
+            fetchAvailableMembers();
+        } else {
+            setAvailableMembers([]);
+        }
+    }, [canManageProject, fetchAvailableMembers]);
 
     useEffect(() => {
         const dialog = editDialogRef.current;
@@ -164,6 +218,37 @@ const ProjectDetails = () => {
             setError(error.message);
         } finally {
             setIsSaving(false);
+        }
+    };
+
+    const handleProjectStatusChange = async () => {
+        if (!project || isStatusUpdating) return;
+
+        const nextStatus = project.status === "completed" ? "active" : "completed";
+
+        if (nextStatus === "completed" && tasksLoading) return;
+
+        if (nextStatus === "completed" && tasksError) {
+            setError("Project tasks could not be checked. Refresh and try again.");
+            return;
+        }
+
+        try {
+            setIsStatusUpdating(true);
+            setError("");
+            setSuccess("");
+
+            const data = await updateProject(projectId, { status: nextStatus });
+            setProject(data.project || data);
+            setSuccess(
+                nextStatus === "completed"
+                    ? "Project completed successfully."
+                    : "Project reopened successfully."
+            );
+        } catch (statusError) {
+            setError(statusError.message || "Unable to update project status.");
+        } finally {
+            setIsStatusUpdating(false);
         }
     };
 
@@ -345,26 +430,160 @@ const ProjectDetails = () => {
                                     </div>
                                 </div>
 
+                                <section className="project-completion-panel" aria-label="Project completion status">
+                                    <div className="project-completion-panel__heading">
+                                        <div>
+                                            <span className="project-completion-panel__eyebrow">
+                                                COMPLETION CHECK
+                                            </span>
+                                            <h3>Project progress</h3>
+                                        </div>
+                                        <strong>
+                                            {tasksLoading
+                                                ? "Checking..."
+                                                : `${completedTaskCount} / ${tasks.length} tasks`}
+                                        </strong>
+                                    </div>
+
+                                    <div
+                                        className="project-completion-panel__track"
+                                        role="progressbar"
+                                        aria-label="Project task completion"
+                                        aria-valuemin="0"
+                                        aria-valuemax="100"
+                                        aria-valuenow={taskCompletionPercentage}
+                                    >
+                                        <span
+                                            style={{
+                                                width: `${taskCompletionPercentage}%`
+                                            }}
+                                        />
+                                    </div>
+
+                                    <div className="project-completion-panel__footer">
+                                        <p>
+                                            {tasksLoading
+                                                ? "Checking project tasks before completion."
+                                                : tasksError
+                                                    ? "Task status is unavailable. Refresh tasks before completing this project."
+                                                    : openTaskCount > 0
+                                                        ? `${openTaskCount} open task${openTaskCount === 1 ? "" : "s"} left. Complete every task before marking this project complete.`
+                                                        : "All project tasks are complete. This project is ready to close."}
+                                        </p>
+                                        {canManageProject && (
+                                            <button
+                                                type="button"
+                                                className="project-completion-btn"
+                                                onClick={handleProjectStatusChange}
+                                                disabled={
+                                                    isStatusUpdating ||
+                                                    (project.status !== "completed" && (
+                                                        tasksLoading ||
+                                                        Boolean(tasksError) ||
+                                                        openTaskCount > 0
+                                                    ))
+                                                }
+                                            >
+                                                {isStatusUpdating
+                                                    ? "Updating..."
+                                                    : project.status === "completed"
+                                                        ? "Reopen Project"
+                                                        : "Complete Project"}
+                                            </button>
+                                        )}
+                                    </div>
+                                </section>
+
                                 <div className="project-info-divider"></div>
 
-                                <div className="project-action-buttons">
-                                    <button
-                                        type="button"
-                                        className="project-primary-btn"
-                                        onClick={openEditor}
-                                        aria-haspopup="dialog"
-                                    >
-                                        Edit Project
-                                    </button>
+                                {canManageProject && (
+                                    <div className="project-action-buttons">
+                                        <button
+                                            type="button"
+                                            className="project-primary-btn"
+                                            onClick={openEditor}
+                                            aria-haspopup="dialog"
+                                        >
+                                            Edit Project
+                                        </button>
 
-                                    <button
-                                        type="button"
-                                        className="project-danger-btn"
-                                        onClick={handleDelete}
-                                    >
-                                        Delete Project
-                                    </button>
+                                        <button
+                                            type="button"
+                                            className="project-danger-btn"
+                                            onClick={handleDelete}
+                                        >
+                                            Delete Project
+                                        </button>
+                                    </div>
+                                )}
+                            </section>
+
+                            <section className="project-tasks-section">
+                                <div className="project-section-heading">
+                                    <div>
+                                        <span className="project-page-eyebrow">
+                                            WORK ITEMS
+                                        </span>
+                                        <h2>Project Tasks</h2>
+                                    </div>
+                                    <span className="project-member-count">
+                                        {tasks.length} Tasks
+                                    </span>
                                 </div>
+
+                                {tasksLoading ? (
+                                    <WorkspaceLoader
+                                        label="Loading project tasks..."
+                                        compact
+                                    />
+                                ) : tasksError ? (
+                                    <div className="project-alert project-alert-error">
+                                        {tasksError}
+                                    </div>
+                                ) : tasks.length === 0 ? (
+                                    <div className="project-empty-members">
+                                        <p>No tasks have been added to this project.</p>
+                                    </div>
+                                ) : (
+                                    <div className="project-task-grid">
+                                        {tasks.map((task) => (
+                                            <article
+                                                className="project-task-card"
+                                                key={task._id}
+                                            >
+                                                <div className="project-task-card__badges">
+                                                    <span className={`task-priority-badge ${task.priority}`}>
+                                                        {task.priority || "medium"}
+                                                    </span>
+                                                    <span className={`task-status-badge ${task.status}`}>
+                                                        {task.status?.replace("_", " ") || "todo"}
+                                                    </span>
+                                                </div>
+                                                <h3 className="project-task-card__title">
+                                                    {task.title}
+                                                </h3>
+                                                <p className="project-task-card__description">
+                                                    {task.description || "No description available."}
+                                                </p>
+                                                <div className="project-task-card__footer">
+                                                    <span>
+                                                        {task.dueDate
+                                                            ? `Due ${new Date(task.dueDate).toLocaleDateString()}`
+                                                            : "No due date"}
+                                                    </span>
+                                                    <Link
+                                                        to={`/tasks/${task._id}`}
+                                                        className="project-task-card__link"
+                                                        aria-label={`View details for ${task.title}`}
+                                                    >
+                                                        View Details
+                                                        <span aria-hidden="true">→</span>
+                                                    </Link>
+                                                </div>
+                                            </article>
+                                        ))}
+                                    </div>
+                                )}
                             </section>
 
                             {/* Team Members */}
@@ -377,7 +596,7 @@ const ProjectDetails = () => {
                                         </span>
                                         <h2>Team Members</h2>
                                         <p>
-                                            Manage people working on this project.
+                                            People working on this project.
                                         </p>
                                     </div>
 
@@ -387,7 +606,8 @@ const ProjectDetails = () => {
                                 </div>
 
                                 {/* Add Member */}
-                                <div className="project-add-member">
+                                {canManageProject && (
+                                    <div className="project-add-member">
                                     <AppSelect
                                         id="project-member-select"
                                         label="Add Team Member"
@@ -428,7 +648,8 @@ const ProjectDetails = () => {
                                             ? "Please Wait..."
                                             : "+ Add Member"}
                                     </button>
-                                </div>
+                                    </div>
+                                )}
 
                                 <div className="project-info-divider"></div>
 
@@ -457,18 +678,20 @@ const ProjectDetails = () => {
                                                         <small>{member.role}</small>
                                                     </div>
 
-                                                    <button
-                                                        type="button"
-                                                        className="project-remove-btn"
-                                                        onClick={() =>
-                                                            handleRemoveMember(
-                                                                member._id
-                                                            )
-                                                        }
-                                                        disabled={memberLoading}
-                                                    >
-                                                        Remove
-                                                    </button>
+                                                    {canManageProject && (
+                                                        <button
+                                                            type="button"
+                                                            className="project-remove-btn"
+                                                            onClick={() =>
+                                                                handleRemoveMember(
+                                                                    member._id
+                                                                )
+                                                            }
+                                                            disabled={memberLoading}
+                                                        >
+                                                            Remove
+                                                        </button>
+                                                    )}
                                                 </div>
                                             ))}
                                         </div>
@@ -485,7 +708,7 @@ const ProjectDetails = () => {
                             </section>
                         </div>
 
-                        <dialog
+                        {canManageProject && <dialog
                             ref={editDialogRef}
                             className={`project-edit-modal${isClosing ? " is-closing" : ""}`}
                             aria-modal="true"
@@ -638,7 +861,7 @@ const ProjectDetails = () => {
                                     </div>
                                 </form>
                             </div>
-                        </dialog>
+                        </dialog>}
                         </>
                     )}
 

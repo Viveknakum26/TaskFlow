@@ -21,6 +21,24 @@ import {
     getTaskAssigneeNames
 } from "../utils/taskAssignees";
 
+const getSavedUser = () => {
+    try {
+        const savedUser =
+            localStorage.getItem("user") ||
+            sessionStorage.getItem("user");
+
+        return savedUser ? JSON.parse(savedUser) : null;
+    } catch {
+        return null;
+    }
+};
+
+const getId = (value) => {
+    if (!value) return "";
+
+    return String(value._id || value.id || value);
+};
+
 const Tasks = () => {
     const [tasks, setTasks] = useState([]);
     const [projects, setProjects] = useState([]);
@@ -33,6 +51,17 @@ const Tasks = () => {
     const [success, setSuccess] = useState("");
 
     const [showForm, setShowForm] = useState(false);
+    const currentUser = getSavedUser();
+    const currentUserId = getId(currentUser);
+    const creatableProjects =
+        currentUser?.role === "admin"
+            ? projects
+            : projects.filter(
+                (project) =>
+                    getId(project.projectManagerId) === currentUserId
+            );
+    const canCreateTasks =
+        creatableProjects.length > 0;
 
     // Search and Filters
     const [filters, setFilters] = useState({
@@ -60,13 +89,29 @@ const Tasks = () => {
             const projectList = Array.isArray(data)
                 ? data
                 : data.projects || [];
+            const allowedProjects =
+                currentUser?.role === "admin"
+                    ? projectList
+                    : projectList.filter(
+                        (project) =>
+                            getId(project.projectManagerId) === currentUserId
+                    );
 
             setProjects(projectList);
 
-            if (projectList.length > 0) {
+            if (allowedProjects.length > 0) {
                 setFormData((previous) => ({
                     ...previous,
-                    projectId: previous.projectId || projectList[0]._id
+                    projectId: allowedProjects.some(
+                        (project) => project._id === previous.projectId
+                    )
+                        ? previous.projectId
+                        : allowedProjects[0]._id
+                }));
+            } else {
+                setFormData((previous) => ({
+                    ...previous,
+                    projectId: ""
                 }));
             }
         } catch (error) {
@@ -237,20 +282,22 @@ const Tasks = () => {
                             <h1>My Tasks</h1>
 
                             <p>
-                                Create, organize and track your workspace tasks.
+                                Track tasks across your workspace.
                             </p>
                         </div>
 
-                        <button
-                            type="button"
-                            onClick={() => {
-                                setShowForm(!showForm);
-                                setError("");
-                                setSuccess("");
-                            }}
-                        >
-                            {showForm ? "Cancel" : "+ Create Task"}
-                        </button>
+                        {canCreateTasks && (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setShowForm(!showForm);
+                                    setError("");
+                                    setSuccess("");
+                                }}
+                            >
+                                {showForm ? "Cancel" : "+ Create Task"}
+                            </button>
+                        )}
                     </section>
 
                     {/* Messages */}
@@ -267,7 +314,7 @@ const Tasks = () => {
                     )}
 
                     {/* Create Task Form */}
-                    {showForm && (
+                    {canCreateTasks && showForm && (
                         <section className="task-form-card">
                             <div className="task-section-heading">
                                 <div>
@@ -303,7 +350,7 @@ const Tasks = () => {
                                                 description: "Choose where this task belongs",
                                                 mark: "NEW"
                                             },
-                                            ...projects.map((project) => ({
+                                            ...creatableProjects.map((project) => ({
                                                 value: project._id,
                                                 label: project.name,
                                                 description: "Project"
@@ -531,7 +578,7 @@ const Tasks = () => {
                                 <h3>No Tasks Found</h3>
                                 <p>
                                     No tasks match your current filters.
-                                    Try changing your filters or create a task.
+                                    Try changing your filters.
                                 </p>
                             </div>
                         ) : (

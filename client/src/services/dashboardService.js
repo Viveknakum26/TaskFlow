@@ -67,8 +67,11 @@ const getHeaders = () => {
 };
 
 // Get Dashboard Statistics
-export const getDashboardStats = async () => {
-    const response = await fetch(`${API_URL}/dashboard/stats`, {
+export const getDashboardStats = async (filters = {}) => {
+    const params = new URLSearchParams();
+    if (filters.projectId) params.set("projectId", filters.projectId);
+    const query = params.toString();
+    const response = await fetch(`${API_URL}/dashboard/stats${query ? `?${query}` : ""}`, {
         method: "GET",
         headers: getHeaders(),
     });
@@ -96,7 +99,7 @@ export const getDashboardProjects = async () => {
 };
 
 // Get Dashboard My Tasks
-export const getDashboardMyTasks = async () => {
+export const getDashboardMyTasks = async (projectId = "") => {
     const savedUser =
         localStorage.getItem("user") ||
         sessionStorage.getItem("user");
@@ -125,8 +128,11 @@ export const getDashboardMyTasks = async () => {
         );
     }
 
+    const params = new URLSearchParams({ assignedTo: userId });
+    if (projectId) params.set("projectId", projectId);
+
     const response = await fetch(
-        `${API_URL}/tasks?assignedTo=${encodeURIComponent(userId)}`,
+        `${API_URL}/tasks?${params.toString()}`,
         {
             method: "GET",
             headers: getHeaders(),

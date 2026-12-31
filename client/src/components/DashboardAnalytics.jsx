@@ -248,7 +248,7 @@ const DashboardAnalytics = ({ statistics }) => {
                                     tickLine={false}
                                     axisLine={false}
                                     tickMargin={10}
-                                    tick={{ fill: "var(--chart-axis)", fontSize: 11 }}
+                                    tick={{ fill: "var(--chart-axis)", fontSize: 12 }}
                                 />
 
                                 <YAxis
@@ -256,7 +256,7 @@ const DashboardAnalytics = ({ statistics }) => {
                                     width={30}
                                     tickLine={false}
                                     axisLine={false}
-                                    tick={{ fill: "var(--chart-axis)", fontSize: 10 }}
+                                    tick={{ fill: "var(--chart-axis)", fontSize: 12 }}
                                 />
 
                                 <Tooltip
