@@ -53,15 +53,19 @@ const Tasks = () => {
     const [showForm, setShowForm] = useState(false);
     const currentUser = getSavedUser();
     const currentUserId = getId(currentUser);
-    const creatableProjects =
+    const managedProjects =
         currentUser?.role === "admin"
             ? projects
             : projects.filter(
                 (project) =>
                     getId(project.projectManagerId) === currentUserId
             );
-    const canCreateTasks =
-        creatableProjects.length > 0;
+    const creatableProjects = managedProjects.filter(
+        (project) => project.status !== "completed"
+    );
+    const canCreateTasks = creatableProjects.length > 0;
+    const hasOnlyCompletedProjects =
+        managedProjects.length > 0 && creatableProjects.length === 0;
 
     // Search and Filters
     const [filters, setFilters] = useState({
@@ -89,24 +93,25 @@ const Tasks = () => {
             const projectList = Array.isArray(data)
                 ? data
                 : data.projects || [];
-            const allowedProjects =
+            const activeAllowedProjects =
                 currentUser?.role === "admin"
-                    ? projectList
+                    ? projectList.filter((project) => project.status !== "completed")
                     : projectList.filter(
                         (project) =>
-                            getId(project.projectManagerId) === currentUserId
+                            getId(project.projectManagerId) === currentUserId &&
+                            project.status !== "completed"
                     );
 
             setProjects(projectList);
 
-            if (allowedProjects.length > 0) {
+            if (activeAllowedProjects.length > 0) {
                 setFormData((previous) => ({
                     ...previous,
-                    projectId: allowedProjects.some(
+                    projectId: activeAllowedProjects.some(
                         (project) => project._id === previous.projectId
                     )
                         ? previous.projectId
-                        : allowedProjects[0]._id
+                        : activeAllowedProjects[0]._id
                 }));
             } else {
                 setFormData((previous) => ({
@@ -220,6 +225,11 @@ const Tasks = () => {
             return;
         }
 
+        if (!creatableProjects.some((project) => getId(project) === formData.projectId)) {
+            setError("Reopen the completed project before creating a task.");
+            return;
+        }
+
         try {
             setSubmitting(true);
             setError("");
@@ -299,6 +309,12 @@ const Tasks = () => {
                             </button>
                         )}
                     </section>
+
+                    {hasOnlyCompletedProjects && (
+                        <div className="task-alert task-alert-info" role="status">
+                            All projects you manage are completed. Reopen a project to create new tasks.
+                        </div>
+                    )}
 
                     {/* Messages */}
                     {error && (

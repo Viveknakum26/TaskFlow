@@ -5477,6 +5477,12 @@ select option {
     border: 1px solid var(--color-success);
 }
 
+.task-alert-info {
+    color: var(--color-primary);
+    background: var(--color-primary-soft);
+    border: 1px solid var(--color-border-strong);
+}
+
 /* Common Cards */
 
 .task-form-card,
@@ -7183,6 +7189,38 @@ select option {
     gap: 10px;
 }
 
+.task-details-delete-button {
+    display: inline-flex;
+    min-height: 42px;
+    align-items: center;
+    justify-content: center;
+    padding: 0 14px;
+    border: 1px solid #e7b8b3;
+    border-radius: 10px;
+    background: #fff3f1;
+    color: #963e36;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background .18s ease, border-color .18s ease, transform .18s ease;
+}
+
+.task-details-delete-button:hover:not(:disabled) {
+    border-color: #d88c85;
+    background: #ffe6e3;
+    transform: translateY(-1px);
+}
+
+.task-details-delete-button:focus-visible {
+    outline: 3px solid rgba(216, 140, 133, .4);
+    outline-offset: 2px;
+}
+
+.task-details-delete-button:disabled {
+    opacity: .65;
+    cursor: not-allowed;
+}
+
 .task-details-header h1 {
     margin: 8px 0;
     color: var(--heading, #10271F);
@@ -8131,6 +8169,42 @@ select option {
 .task-details-error p {
     margin: 12px 0 20px;
     color: var(--text, #6b6375);
+}
+
+.task-details-error-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.task-details-error p.task-details-error-debug {
+    padding: 10px 12px;
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    background: var(--color-surface-secondary);
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+.task-details-error-actions a {
+    display: inline-flex;
+    min-height: 38px;
+    align-items: center;
+    justify-content: center;
+    padding: 8px 15px;
+    border: 1px solid var(--color-border-strong);
+    border-radius: 999px;
+    background: var(--color-surface-secondary);
+    color: var(--color-text-primary);
+    font-size: 12px;
+    font-weight: 700;
+    text-decoration: none;
+}
+
+.task-details-error-actions a:hover {
+    border-color: var(--color-focus);
+    background: var(--color-surface-hover);
 }
 
 [data-theme="dark"] .task-detail-priority.high {
@@ -12106,6 +12180,17 @@ body {
     color: #17243a;
 }
 
+[data-theme="dark"] .task-details-delete-button {
+    border-color: #75464b;
+    background: #3b2730;
+    color: #ffb5ae;
+}
+
+[data-theme="dark"] .task-details-delete-button:hover:not(:disabled) {
+    border-color: #a96868;
+    background: #4a2d36;
+}
+
 [data-theme="dark"] .task-details-page .task-detail-description,
 [data-theme="dark"] .task-details-page .task-details-card-heading {
     border-color: #2a3951;
@@ -12585,4 +12670,245 @@ body {
 @media (max-width: 768px) {
     .sidebar-nav__profile-default-icon,
     .sidebar-nav__profile-default-name { display: none; }
+}
+
+/* Task conversation: keep the message history scrollable above its composer. */
+.task-details-page .task-chat-card {
+    display: flex;
+    height: clamp(460px, 74vh, 680px);
+    min-height: 460px;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.task-chat-card .task-details-card-heading {
+    order: 0;
+    flex: 0 0 auto;
+}
+
+.task-chat-card .task-details-card-heading > div {
+    display: flex;
+    min-width: 0;
+    align-items: baseline;
+    gap: 10px;
+}
+
+.task-chat-card .task-details-card-heading .task-details-eyebrow {
+    margin: 0;
+    white-space: nowrap;
+}
+
+.task-chat-card .task-details-card-heading h2 {
+    margin: 0;
+    font-size: 17px;
+    white-space: nowrap;
+}
+
+.task-chat-card > .task-detail-message {
+    order: 1;
+    flex: 0 0 auto;
+}
+
+.task-chat-card .task-comments-list {
+    order: 2;
+    display: flex;
+    min-height: 0;
+    max-height: none;
+    flex: 1 1 auto;
+    flex-direction: column;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 16px 8px 8px 2px;
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+}
+
+.task-chat-card .task-comment-form {
+    order: 3;
+    flex: 0 0 auto;
+    margin-top: 9px;
+    padding: 10px 12px;
+}
+
+.task-chat-card .task-comment-form textarea {
+    height: 44px;
+    min-height: 44px;
+    max-height: 96px;
+}
+
+.task-chat-card .task-comment-tools {
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 6px;
+}
+
+.task-chat-card .task-comment-tool-btn {
+    min-height: 32px;
+    gap: 5px;
+    padding-inline: 8px;
+    font-size: 11px;
+    white-space: nowrap;
+}
+
+.task-chat-card .task-comment-attachment-limit {
+    font-size: 10px;
+    white-space: nowrap;
+}
+
+.task-chat-card .task-comment-character-count {
+    flex: 0 0 auto;
+    padding: 0 2px;
+    color: var(--color-text-muted);
+    font-size: 11px;
+    line-height: 1.2;
+    white-space: nowrap;
+}
+
+.task-chat-card .task-comment-send-actions {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 5px;
+    margin-left: auto;
+}
+
+.task-chat-card .task-comment-send-actions .task-comment-mic-btn {
+    width: 34px;
+    height: 34px;
+    min-height: 34px;
+}
+
+.task-chat-card .task-comment-send-actions button:not(.task-comment-mic-btn) {
+    min-height: 34px;
+    padding: 0 9px;
+    border: 1px solid #9cc83f;
+    border-radius: 9px;
+    background: #a9d84e;
+    color: #17243a;
+    font-size: 11px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.task-chat-card .task-comment-send-actions button:not(.task-comment-mic-btn):hover:not(:disabled) {
+    border-color: #b8dc6c;
+    background: #c4f06a;
+}
+
+.task-chat-card .task-comment-send-actions button:not(.task-comment-mic-btn):disabled {
+    border-color: #aeb8c6;
+    background: #aeb8c6;
+    color: #263750;
+}
+
+.task-chat-card .task-comment-pending-files {
+    max-height: 105px;
+    overflow-y: auto;
+}
+
+.task-chat-card .task-comments-list::-webkit-scrollbar,
+.task-chat-card .task-comment-pending-files::-webkit-scrollbar {
+    width: 7px;
+}
+
+.task-chat-card .task-comments-list::-webkit-scrollbar-thumb,
+.task-chat-card .task-comment-pending-files::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background: var(--color-border-strong);
+    background-clip: padding-box;
+}
+
+@media (max-width: 600px) {
+    .task-details-page .task-chat-card {
+        height: clamp(400px, 72dvh, 600px);
+        min-height: 400px;
+    }
+
+    .task-chat-card .task-comment-form {
+        padding: 10px;
+    }
+
+    .task-chat-card .task-comment-tools {
+        gap: 4px;
+    }
+
+    .task-chat-card .task-comment-attachment-limit {
+        display: none;
+    }
+
+    .task-chat-card .task-comment-tool-btn {
+        padding-inline: 7px;
+    }
+
+    .task-chat-card .task-comment-send-actions button:not(.task-comment-mic-btn) {
+        padding-inline: 8px;
+    }
+}
+
+@media (min-width: 901px) {
+    .task-details-page .task-details-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(390px, 1fr);
+        align-items: stretch;
+        gap: 18px;
+        min-height: clamp(560px, calc(100vh - 205px), 760px);
+    }
+
+    .task-details-page .task-details-main-column,
+    .task-details-page .task-details-side-column {
+        display: flex;
+    }
+
+    .task-details-page .task-chat-card {
+        position: sticky;
+        top: 0;
+        width: auto;
+        height: calc(100vh - 86px);
+        min-height: 0;
+        max-height: calc(100vh - 86px);
+        box-sizing: border-box;
+    }
+
+    .task-chat-card .task-comments-list {
+        min-height: 0;
+        padding: 16px 12px;
+        border: 1px solid var(--color-border);
+        border-radius: 14px;
+        background: linear-gradient(
+            180deg,
+            var(--color-surface-secondary),
+            var(--color-surface)
+        );
+    }
+
+    [data-theme="dark"] .task-chat-card .task-comments-list {
+        border-color: #2a3951;
+        background: linear-gradient(180deg, #111d30, #142137);
+    }
+}
+
+@media (max-width: 900px) {
+    .task-details-page .task-details-grid {
+        position: static;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        min-height: 0;
+    }
+
+    .task-details-page .task-details-main-column,
+    .task-details-page .task-details-side-column {
+        display: flex;
+    }
+
+    .task-details-page .task-chat-card {
+        position: static;
+        inset: auto;
+        width: auto;
+        height: clamp(400px, 72dvh, 600px);
+        max-height: none;
+        grid-area: auto;
+    }
 }

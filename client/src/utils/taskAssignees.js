@@ -18,6 +18,12 @@ export const getTaskAssigneeIds = (assignedTo) => {
         .filter(Boolean);
 };
 
+export const isTaskAssignedTo = (assignedTo, userId) => {
+    if (!userId) return false;
+
+    return getTaskAssigneeIds(assignedTo).includes(String(userId));
+};
+
 export const getTaskAssigneeNames = (assignedTo) => {
     return getTaskAssignees(assignedTo)
         .map((assignee) =>

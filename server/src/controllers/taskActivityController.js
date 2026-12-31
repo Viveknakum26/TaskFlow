@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import TaskActivity from "../models/TaskActivity.js";
 import Task from "../models/Task.js";
 import Project from "../models/Project.js";
+import { isTaskAssignedTo } from "../utils/taskAssignees.js";
 
 // Get All Activities of a Task
 export const getTaskActivities = async (req, res) => {
@@ -43,8 +44,9 @@ export const getTaskActivities = async (req, res) => {
         const isProjectMember = project.memberIds.some(
             memberId => memberId.toString() === req.user.id
         );
+        const isAssignedToTask = isTaskAssignedTo(task.assignedTo, req.user.id);
 
-        if (!isAdmin && !isProjectManager && !isProjectMember) {
+        if (!isAdmin && !isProjectManager && !isProjectMember && !isAssignedToTask) {
             return res.status(403).json({
                 message: "You don't have permission to view these activities"
             });

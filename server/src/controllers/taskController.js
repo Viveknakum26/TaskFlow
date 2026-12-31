@@ -277,8 +277,9 @@ export const getTaskById = async (req, res) => {
         const isProjectMember = project.memberIds.some(
             memberId => memberId.toString() === req.user.id
         );
+        const isAssignedToTask = isTaskAssignedTo(task.assignedTo, req.user.id);
 
-        if (!isAdmin && !isProjectManager && !isProjectMember) {
+        if (!isAdmin && !isProjectManager && !isProjectMember && !isAssignedToTask) {
             return res.status(403).json({
                 message: "You don't have permission to view this task"
             });
@@ -342,6 +343,12 @@ export const createTask = async (req, res) => {
         if (!isAdmin && !isProjectManager) {
             return res.status(403).json({
                 message: "Only Admin or Project Manager can create tasks"
+            });
+        }
+
+        if (project.status === "completed") {
+            return res.status(409).json({
+                message: "This project is completed. Reopen it before creating new tasks."
             });
         }
 
@@ -512,6 +519,16 @@ export const updateTask = async (req, res) => {
                 if (!["todo", "in_progress", "done"].includes(status)) {
                     return res.status(400).json({
                         message: "Invalid Task Status"
+                    });
+                }
+
+                if (
+                    project.status === "completed" &&
+                    status !== task.status &&
+                    status !== "done"
+                ) {
+                    return res.status(409).json({
+                        message: "Reopen the project before moving a completed-project task back to an open status."
                     });
                 }
 

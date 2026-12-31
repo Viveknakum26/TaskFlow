@@ -8,7 +8,7 @@ import TaskAssigneePicker from "../components/TaskAssigneePicker";
 import WorkspaceLoader from "../components/WorkspaceLoader";
 import AppSelect from "../components/AppSelect";
 
-import { getTaskById, updateTask } from "../services/taskService";
+import { deleteTask, getTaskById, updateTask } from "../services/taskService";
 import {
     getComments,
     createComment,
@@ -18,7 +18,8 @@ import {
 import { getTaskActivities } from "../services/activityService";
 import {
     getTaskAssigneeIds,
-    getTaskAssignees
+    getTaskAssignees,
+    isTaskAssignedTo
 } from "../utils/taskAssignees";
 
 const getSavedUser = () => {
@@ -185,7 +186,7 @@ const TaskCommentAttachment = ({ commentId, attachment, onDownload, downloading 
                     <span className="task-comment-file-icon">
                         {previewType === "audio"
                             ? "AUDIO"
-                            : attachment.name.split(".").pop()?.toUpperCase()}
+                            : attachment.name?.split(".").pop()?.toUpperCase() || "FILE"}
                     </span>
                     <span className="task-comment-file-name">
                         <strong>{attachment.name}</strong>
@@ -236,6 +237,7 @@ const TaskDetails = () => {
     const [loading, setLoading] = useState(true);
     const [submitting, setSubmitting] = useState(false);
     const [savingTask, setSavingTask] = useState(false);
+    const [deletingTask, setDeletingTask] = useState(false);
     const [deletingId, setDeletingId] = useState("");
     const [isEditingTask, setIsEditingTask] = useState(false);
 
@@ -244,6 +246,7 @@ const TaskDetails = () => {
     const [taskEditError, setTaskEditError] = useState("");
     const [activityError, setActivityError] = useState("");
     const commentInputRef = useRef(null);
+    const commentsListRef = useRef(null);
     const attachmentInputRef = useRef(null);
     const mediaRecorderRef = useRef(null);
     const mediaStreamRef = useRef(null);
@@ -266,30 +269,44 @@ const TaskDetails = () => {
         getId(projectDetails?.projectManagerId) === currentUserId;
     const canCommentOnTask =
         canManageTask ||
-        (
-            isTaskAssignedTo(task?.assignedTo, currentUserId) &&
-            projectDetails?.memberIds?.some(
-                (member) => getId(member) === currentUserId
-            )
-        );
+        isTaskAssignedTo(task?.assignedTo, currentUserId);
 
     const fetchTaskDetails = useCallback(async () => {
         try {
             setLoading(true);
             setError("");
 
-            const [taskData, commentData, activityData] =
-                await Promise.all([
-                    getTaskById(taskId),
-                    getComments(taskId),
-                    getTaskActivities(taskId)
-                ]);
+            const taskData = await getTaskById(taskId);
 
             setTask(taskData);
             setProjectDetails(taskData.projectId);
-            setComments(commentData);
-            setActivities(activityData);
-            setActivityError("");
+
+            const [commentsResult, activitiesResult] = await Promise.allSettled([
+                getComments(taskId),
+                getTaskActivities(taskId)
+            ]);
+
+            if (commentsResult.status === "fulfilled") {
+                setComments(commentsResult.value);
+                setCommentError("");
+            } else {
+                setComments([]);
+                setCommentError(
+                    commentsResult.reason?.message ||
+                    "Unable to load task comments."
+                );
+            }
+
+            if (activitiesResult.status === "fulfilled") {
+                setActivities(activitiesResult.value);
+                setActivityError("");
+            } else {
+                setActivities([]);
+                setActivityError(
+                    activitiesResult.reason?.message ||
+                    "Unable to load task activity."
+                );
+            }
         } catch (err) {
             setError(err.message || "Unable to load task details.");
         } finally {
@@ -300,6 +317,13 @@ const TaskDetails = () => {
     useEffect(() => {
         fetchTaskDetails();
     }, [fetchTaskDetails]);
+
+    useEffect(() => {
+        const commentsList = commentsListRef.current;
+        if (commentsList) {
+            commentsList.scrollTop = commentsList.scrollHeight;
+        }
+    }, [comments]);
 
     useEffect(() => () => {
         const recorder = mediaRecorderRef.current;
@@ -382,6 +406,24 @@ const TaskDetails = () => {
             setTaskEditError(err.message || "Unable to update this task.");
         } finally {
             setSavingTask(false);
+        }
+    };
+
+    const handleDeleteTask = async () => {
+        const confirmed = window.confirm(
+            `Delete "${task.title}" and its comments and activity history? This cannot be undone.`
+        );
+
+        if (!confirmed) return;
+
+        try {
+            setDeletingTask(true);
+            setError("");
+            await deleteTask(task._id);
+            navigate("/tasks", { replace: true });
+        } catch (err) {
+            setError(err.message || "Unable to delete this task.");
+            setDeletingTask(false);
         }
     };
 
@@ -715,7 +757,7 @@ const TaskDetails = () => {
                         <div className="task-details-header-actions">
                             <div className="task-details-badges">
                                 <span className={`task-detail-status ${task.status}`}>
-                                    {(task.status || "todo").replace("_", " ")}
+                                    {String(task.status || "todo").replace("_", " ")}
                                 </span>
 
                                 <span className={`task-detail-priority ${task.priority}`}>
@@ -726,6 +768,16 @@ const TaskDetails = () => {
                             <div className="task-details-back">
                                 <Link to="/tasks">← Back to Tasks</Link>
                             </div>
+                            {canManageTask && (
+                                <button
+                                    type="button"
+                                    className="task-details-delete-button"
+                                    onClick={handleDeleteTask}
+                                    disabled={deletingTask || savingTask}
+                                >
+                                    {deletingTask ? "Deleting..." : "Delete task"}
+                                </button>
+                            )}
                         </div>
                     </section>
 
@@ -819,8 +871,17 @@ const TaskDetails = () => {
                                                     { value: "todo", label: "To do" },
                                                     { value: "in_progress", label: "In progress" },
                                                     { value: "done", label: "Done" }
-                                                ]}
+                                                ].filter((option) =>
+                                                    task.projectId?.status !== "completed" ||
+                                                    option.value === taskEditForm.status ||
+                                                    option.value === "done"
+                                                )}
                                             />
+                                            {task.projectId?.status === "completed" && (
+                                                <p className="task-form-note">
+                                                    Reopen the project before moving this task back to an open status.
+                                                </p>
+                                            )}
 
                                             <AppSelect
                                                 id="edit-task-priority"
@@ -934,7 +995,99 @@ const TaskDetails = () => {
                                 )}
                             </article>
 
-                            <article className="task-details-card">
+                            <article className="task-details-card task-activity-card">
+                                <div className="task-details-card-heading">
+                                    <div>
+                                        <span className="task-details-eyebrow">
+                                            TASK HISTORY
+                                        </span>
+                                        <h2>Activity</h2>
+                                    </div>
+
+                                    <span className="task-detail-count">
+                                        {activities.length}
+                                    </span>
+                                </div>
+
+                                {activityError && (
+                                    <div className="task-detail-message error">
+                                        {activityError}
+                                    </div>
+                                )}
+
+                                {activities.length === 0 ? (
+                                    <div className="task-detail-empty">
+                                        <h3>No activity yet</h3>
+                                        <p>
+                                            Task updates will appear here.
+                                        </p>
+                                    </div>
+                                ) : (
+                                    <div className="task-activity-list">
+                                        {activities.map((activity) => (
+                                            <div
+                                                className="task-activity-item"
+                                                key={activity._id}
+                                            >
+                                                <span className="task-activity-dot" />
+
+                                                <div>
+                                                    <strong>
+                                                        {activity.action || "Task Updated"}
+                                                    </strong>
+
+                                                    <p>
+                                                        {activity.actorId?.name ||
+                                                            "A team member"}
+                                                    </p>
+
+                                                    {activity.details?.title && (
+                                                        <p>
+                                                            {activity.details.title}
+                                                        </p>
+                                                    )}
+
+                                                    {activity.details?.changes && (
+                                                        <div className="task-activity-changes">
+                                                            {Object.entries(
+                                                                activity.details.changes
+                                                            ).map(([field, change]) => (
+                                                                <p key={field}>
+                                                                    <strong>
+                                                                        {field === "assignedTo"
+                                                                            ? "Assignees"
+                                                                            : field}
+                                                                        :
+                                                                    </strong>{" "}
+                                                                    {formatActivityChangeValue(
+                                                                        field,
+                                                                        change?.from
+                                                                    )}{" "}
+                                                                    →{" "}
+                                                                    {formatActivityChangeValue(
+                                                                        field,
+                                                                        change?.to
+                                                                    )}
+                                                                </p>
+                                                            ))}
+                                                        </div>
+                                                    )}
+
+                                                    <small>
+                                                        {formatDateTime(
+                                                            activity.createdAt
+                                                        )}
+                                                    </small>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </article>
+                        </div>
+
+                        <aside className="task-details-side-column">
+                            <article className="task-details-card task-chat-card">
                                 <div className="task-details-card-heading">
                                     <div>
                                         <span className="task-details-eyebrow">
@@ -1000,64 +1153,14 @@ const TaskDetails = () => {
                                         <span className="task-comment-attachment-limit">
                                             5 files · 12 MB each
                                         </span>
-                                    </div>
-
-                                    {isRecordingAudio && (
-                                        <div
-                                            className="task-comment-recording-status"
-                                            role="status"
+                                        <span
+                                            className="task-comment-character-count"
+                                            aria-live="polite"
                                         >
-                                            <span /> Recording audio
-                                        </div>
-                                    )}
-
-                                    {commentAttachments.length > 0 && (
-                                        <div className="task-comment-pending-files">
-                                            {commentAttachments.map((file, index) => {
-                                                const isVoiceMessage = file.type.startsWith("audio/");
-
-                                                return (
-                                                    <div
-                                                        className="task-comment-pending-file"
-                                                        key={`${file.name}-${file.size}-${index}`}
-                                                    >
-                                                        <span className="task-comment-file-icon">
-                                                            {isVoiceMessage
-                                                                ? "VOICE"
-                                                                : file.name.split(".").pop()?.toUpperCase()}
-                                                        </span>
-                                                        <span className="task-comment-file-name">
-                                                            <strong>
-                                                                {isVoiceMessage
-                                                                    ? "Voice message"
-                                                                    : file.name}
-                                                            </strong>
-                                                            <small>{formatFileSize(file.size)}</small>
-                                                        </span>
-                                                        {isVoiceMessage && (
-                                                            <PendingAudioPreview file={file} />
-                                                        )}
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => handleRemovePendingAttachment(index)}
-                                                            disabled={submitting || isRecordingAudio}
-                                                            aria-label={`Remove ${isVoiceMessage ? "voice message" : file.name}`}
-                                                        >
-                                                            Remove
-                                                        </button>
-                                                    </div>
-                                                );
-                                            })}
-                                        </div>
-                                    )}
-
-                                    <div className="task-comment-form-footer">
-                                        <span>
                                             {isRecordingAudio
                                                 ? "Recording..."
                                                 : `${commentMessage.length}/1000`}
                                         </span>
-
                                         <div className="task-comment-send-actions">
                                             <button
                                                 type="button"
@@ -1109,10 +1212,62 @@ const TaskDetails = () => {
                                             </button>
                                         </div>
                                     </div>
+
+                                    {isRecordingAudio && (
+                                        <div
+                                            className="task-comment-recording-status"
+                                            role="status"
+                                        >
+                                            <span /> Recording audio
+                                        </div>
+                                    )}
+
+                                    {commentAttachments.length > 0 && (
+                                        <div className="task-comment-pending-files">
+                                            {commentAttachments.map((file, index) => {
+                                                const isVoiceMessage = file.type.startsWith("audio/");
+
+                                                return (
+                                                    <div
+                                                        className="task-comment-pending-file"
+                                                        key={`${file.name}-${file.size}-${index}`}
+                                                    >
+                                                        <span className="task-comment-file-icon">
+                                                            {isVoiceMessage
+                                                                ? "VOICE"
+                                                                : file.name.split(".").pop()?.toUpperCase()}
+                                                        </span>
+                                                        <span className="task-comment-file-name">
+                                                            <strong>
+                                                                {isVoiceMessage
+                                                                    ? "Voice message"
+                                                                    : file.name}
+                                                            </strong>
+                                                            <small>{formatFileSize(file.size)}</small>
+                                                        </span>
+                                                        {isVoiceMessage && (
+                                                            <PendingAudioPreview file={file} />
+                                                        )}
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleRemovePendingAttachment(index)}
+                                                            disabled={submitting || isRecordingAudio}
+                                                            aria-label={`Remove ${isVoiceMessage ? "voice message" : file.name}`}
+                                                        >
+                                                            Remove
+                                                        </button>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
+
+
                                     </form>
                                 )}
 
                                 <div
+                                    ref={commentsListRef}
                                     className="task-comments-list"
                                     role="log"
                                     aria-label="Team chat messages"
@@ -1214,98 +1369,6 @@ const TaskDetails = () => {
                                         })
                                     )}
                                 </div>
-                            </article>
-                        </div>
-
-                        <aside className="task-details-side-column">
-                            <article className="task-details-card task-activity-card">
-                                <div className="task-details-card-heading">
-                                    <div>
-                                        <span className="task-details-eyebrow">
-                                            TASK HISTORY
-                                        </span>
-                                        <h2>Activity</h2>
-                                    </div>
-
-                                    <span className="task-detail-count">
-                                        {activities.length}
-                                    </span>
-                                </div>
-
-                                {activityError && (
-                                    <div className="task-detail-message error">
-                                        {activityError}
-                                    </div>
-                                )}
-
-                                {activities.length === 0 ? (
-                                    <div className="task-detail-empty">
-                                        <h3>No activity yet</h3>
-                                        <p>
-                                            Task updates will appear here.
-                                        </p>
-                                    </div>
-                                ) : (
-                                    <div className="task-activity-list">
-                                        {activities.map((activity) => (
-                                            <div
-                                                className="task-activity-item"
-                                                key={activity._id}
-                                            >
-                                                <span className="task-activity-dot" />
-
-                                                <div>
-                                                    <strong>
-                                                        {activity.action || "Task Updated"}
-                                                    </strong>
-
-                                                    <p>
-                                                        {activity.actorId?.name ||
-                                                            "A team member"}
-                                                    </p>
-
-                                                    {activity.details?.title && (
-                                                        <p>
-                                                            {activity.details.title}
-                                                        </p>
-                                                    )}
-
-                                                    {activity.details?.changes && (
-                                                        <div className="task-activity-changes">
-                                                            {Object.entries(
-                                                                activity.details.changes
-                                                            ).map(([field, change]) => (
-                                                                <p key={field}>
-                                                                    <strong>
-                                                                        {field === "assignedTo"
-                                                                            ? "Assignees"
-                                                                            : field}
-                                                                        :
-                                                                    </strong>{" "}
-                                                                    {formatActivityChangeValue(
-                                                                        field,
-                                                                        change.from
-                                                                    )}{" "}
-                                                                    →{" "}
-                                                                    {formatActivityChangeValue(
-                                                                        field,
-                                                                        change.to
-                                                                    )}
-                                                                </p>
-                                                            ))}
-                                                        </div>
-                                                    )}
-
-                                                    <small>
-                                                        {formatDateTime(
-                                                            activity.createdAt
-                                                        )}
-                                                    </small>
-                                                </div>
-                                            </div>
-                                        ))}
-                                    </div>
-                                )}
                             </article>
                         </aside>
 
